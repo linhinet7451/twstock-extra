@@ -1,0 +1,11 @@
+{
+  "app": "twstock-web",
+  "updatedAt": "2026-11-12T14:27:46Z",
+  "latestDate": "2026-11-12",
+  "stockCount": 5,
+  "scanStocks": 5,
+  "scanFile": "scan.json.gz",
+  "scanBytes": 40164,
+  "scanRawBytes": 112788,
+  "source": "FinMind TaiwanStockPrice (TWSE/TPEx)"
+}
