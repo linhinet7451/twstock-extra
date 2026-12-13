@@ -28,14 +28,14 @@
   function genStock(idx, code, name, dates, seedOverride, patternOverride) {
     const rnd = mulberry32(seedOverride != null ? seedOverride : 1234 + idx * 777);
     const days = dates.length;
-    // 不同型態：強勢上漲 / 盤整 / 下跌 / 回檔後轉強，確保掃描有像樣的分布
+    // 不同型態：上漲 / 盤整 / 下跌 / 下跌後回升，確保掃描有像樣的分布
     const pattern = patternOverride != null ? patternOverride : idx % 4;
     let price = 30 + rnd() * 220;
     const close = [], open = [], high = [], low = [], volume = [], amount = [];
     for (let i = 0; i < days; i++) {
       const t = i / days;
       let drift = 0, volBase = (pattern === 0 || pattern === 3) ? 0.03 : 0.012;
-      if (pattern === 0) {                                                     // 強勢：漲→盤整回檔→末日突破
+      if (pattern === 0) {                                                     // 型態0：漲→盤整→末日突破
         if (i < days - 6) drift = 0.0016 + 0.001 * Math.sin(t * 9);
         else if (i < days - 1) drift = -0.0025;
         else drift = 0.032;

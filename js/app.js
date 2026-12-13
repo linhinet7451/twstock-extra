@@ -90,6 +90,8 @@ function markPreset() {
   });
   const ss = $('settingsSummary');
   if (ss) ss.textContent = `② 篩選條件設定（目前：${rev ? '營收事件' : state.presetLabel}）`;
+  const guide = $('guideLine');
+  if (guide) guide.textContent = rev ? '營收事件模式：條件可調整，按名單下拉查看事件名單。' : `${state.presetLabel}的條件已預填在下方欄位（可修改），按「執行篩選」查看符合條件的股票。`;
   const hint = $('presetHint');
   if (hint) hint.textContent = rev ? REV_DEF : (active ? PRESETS[active].desc : '我的條件：目前門檻由你自行設定，不屬於任何範例條件組。');
   updateCompactInfo();
@@ -140,7 +142,9 @@ function refreshStatus() {
   const stocks = stocksNow();
   let latest = '';
   for (const s of stocks) { const d = s.bars.dates.at(-1); if (d && d > latest) latest = d; }
-  $('dataStatus').textContent = `${state.mode === 'demo' ? '離線示範資料' : '正式／匯入資料'}｜${stocks.length} 檔｜最新資料：${latest || '—'}`;
+  $('dataStatus').textContent = (!stocks.length && state.mode === 'real' && !backendLoaded)
+    ? '資料載入中…'
+    : `${state.mode === 'demo' ? '離線示範資料' : '正式／匯入資料'}｜${stocks.length} 檔｜最新資料：${latest || '—'}`;
   let stale = false;
   if (state.mode === 'real' && latest) stale = (Date.now() - new Date(latest).getTime()) / 86400000 >= 5; // #32
   $('staleWarn').classList.toggle('hidden', !stale);
@@ -201,6 +205,7 @@ async function withDataBase(fn) {
       } catch (e) {
         lastErr = e;
         if (e && /DecompressionStream/.test(e.message || '')) throw e; // 瀏覽器不支援解壓：重試或換來源都沒用
+        if (e && e.status === 404) break; // 404 是確定性結果（如查無代號的歷史檔）：不重試，直接換來源，查無提示才不會遲到數秒
         if (attempt < DATA_RETRY_DELAYS.length) await sleepMs(DATA_RETRY_DELAYS[attempt]);
       }
     }
@@ -213,7 +218,7 @@ async function fetchDataJson(path) {
     const timer = setTimeout(() => ctrl.abort(), 10000); // 單次嘗試逾時，避免連線卡死無限等待
     try {
       const resp = await fetch(base + path, { cache: 'no-store', signal: ctrl.signal });
-      if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + base + path);
+      if (!resp.ok) { const e = new Error('HTTP ' + resp.status + ' ' + base + path); e.status = resp.status; throw e; }
       return await resp.json();
     } finally { clearTimeout(timer); }
   });
@@ -226,7 +231,7 @@ async function fetchGzipJson(url, onProgress) {
   const timer = setTimeout(() => ctrl.abort(), 20000); // 單次嘗試逾時（16MB 掃描包綽綽有餘），避免連線卡死無限等待
   try {
     const resp = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
-    if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + url);
+    if (!resp.ok) { const e = new Error('HTTP ' + resp.status + ' ' + url); e.status = resp.status; throw e; }
     if (typeof DecompressionStream === 'undefined' || !resp.body) {
       throw new Error('瀏覽器不支援 gzip 解壓（DecompressionStream），請更新瀏覽器');
     }
@@ -363,7 +368,7 @@ function syncRevSortUI() {
 // 檢視標頭的分層定義（跟著分層日設定值走）：E1 全集（age <= 20）依新鮮度拆兩層
 const revRecDef = () => `營收事件：月營收年增 > ${revYoyPct()}%（你設定的門檻），事件後 ${revTierDays()} 個交易日內；歷史統計勝率 49.5% 對基準 45.1%（近年轉薄），過去績效不代表未來`;
 const revWatchDef = () => `營收事件（後段）：月營收年增 > ${revYoyPct()}%（你設定的門檻），事件後 ${revTierDays() + 1}–${revWindowDays()} 個交易日；過去績效不代表未來`;
-const HIST_STANDBY = '還沒算過。按上面的按鈕，看這檔以前出現強勢訊號時，後來通常漲還是跌。';
+const HIST_STANDBY = '還沒算過。按上面的按鈕，看這檔以前出現條件成立訊號時，後來通常漲還是跌。';
 // 目前檢視是否為營收檢視（rev＝營收事件／revwatch＝營收事件（後段）），是回傳其 value、否則回傳 ''
 function revView() {
   const v = $('selList') ? $('selList').value : '';
@@ -400,7 +405,7 @@ function refreshSumLine() {
   el.textContent = state.sumBase; // 預設模式：已掃描／符合條件／觀察（不含營收事件計數，兩套分離）
   refreshCompLine();
 }
-// 掃描後現況一行（預設模式專屬）：符合條件名單的狀態組成，避免「範例條件組 C（寬鬆） 10 檔全是等待回檔」
+// 掃描後現況一行（預設模式專屬）：符合條件名單的狀態組成，避免「範例條件組 C（寬鬆） 10 檔全是價格略高於試算區間」
 // 這種名稱與內容落差讓使用者誤讀；營收模式不套用（其摘要已是營收脈絡）。
 function refreshCompLine() {
   const el = $('sumComp'); if (!el) return;
@@ -409,11 +414,11 @@ function refreshCompLine() {
   const counts = {};
   for (const a of list) counts[a.status] = (counts[a.status] || 0) + 1;
   el.classList.remove('hidden');
-  if (counts['等待回檔'] === list.length) {
-    el.textContent = `符合條件 ${list.length} 檔目前皆為等待回檔——等價格回到價格位置區再考慮，不是現在買。`;
+  if (counts['價格略高於試算區間'] === list.length) {
+    el.textContent = `符合條件 ${list.length} 檔的現價目前皆略高於各自的試算區間上緣（範例值）。`;
     el.classList.add('warn-line');
   } else {
-    const order = ['與條件差距小', '等待回檔', '突破觀察', '價格偏離均線', '條件失效'];
+    const order = ['與條件差距小', '價格略高於試算區間', '突破試算上緣', '價格偏離均線', '條件失效'];
     el.textContent = `符合條件 ${list.length} 檔：` + order.filter(s => counts[s]).map(s => `${s} ${counts[s]}`).join('、');
     el.classList.remove('warn-line');
   }
@@ -509,7 +514,7 @@ function revStatsOf(rets) { // 平均／中位數／勝率（報酬 > 0 算勝�
 // ---------- 營收事件整體歷史統計（歷史表現分頁的「營收事件歷史表現」） ----------
 // 以 revstate＋掃描資料包 bars 即時計算近一年可計算的全部事件（事件日落在最近一年、
 // 且有 20 日後收盤者），並同列同期間全市場隨機持有起點基準（掃描包內每股每日持有起點、
-// 抱 20 日的報酬），口徑與研究端一致（報酬皆扣 0.5% 成本）。數字一律即時計算、不寫死。
+// 持有 20 日的報酬），口徑與研究端一致（報酬皆扣 0.5% 成本）。數字一律即時計算、不寫死。
 function computeRevStats() {
   const stocks = state.realStocks;
   if (!state.revSeries || !stocks.length) return null;
@@ -540,7 +545,7 @@ function computeRevStats() {
   return { winStart, latest, covered, total: stocks.length, ev: revStatsOf(evRets), base: revStatsOf(baseRets) };
 }
 // 營收事件訊號的歷史績效：與其他模式一致，由歷史表現分頁的既有按鈕觸發後才計算，
-// 產出寫入 #historyResult（與「策略回測總覽」同一張卡、同一套 bt-* 樣式）。
+// 產出寫入 #historyResult（與「歷史統計總覽」同一張卡、同一套 bt-* 樣式）。
 // 數字仍由 computeRevStats 即時計算、口徑不變；切換分頁不再自動渲染。
 function renderRevStats(el) {
   if (!el) return;
@@ -561,7 +566,7 @@ function renderRevStats(el) {
     (r.ev.n
       ? `<div class="bt-cmp">${cmpCard('營收事件', r.ev, `平均報酬 ${pct(r.ev.avg)}｜中位數 ${pct(r.ev.med)}`)}${cmpCard('隨機持有起點（同期間全市場）', r.base, `平均報酬 ${pct(r.base.avg)}｜中位數 ${pct(r.base.med)}｜共 ${r.base.n.toLocaleString()} 筆`)}</div>`
       : '<div>這段期間沒有可計算的事件（涵蓋股票的事件日都還沒有 20 日後收盤）。</div>') +
-    `<div class="rs-note">涵蓋股票 ${r.covered} 檔（營收資料逐日補齊中，站內共 ${r.total} 檔）；隨機持有起點基準為全市場每股每日持有起點、抱 20 日。報酬皆已扣交易成本約 0.5%；這是簡單統計，不是照策略實際交易的回測。</div></div>`;
+    `<div class="rs-note">涵蓋股票 ${r.covered} 檔（營收資料逐日補齊中，站內共 ${r.total} 檔）；隨機持有起點基準為全市場每股每日持有起點、持有 20 日。報酬皆已扣交易成本約 0.5%；這是簡單統計，不是實際交易的回測。</div></div>`;
   state._revStatsKey = key;
   el.innerHTML = state._revStatsHtml;
 }
@@ -846,11 +851,14 @@ async function loadBackendData(autoScanAfter) {
     state.backendUpdatedAt = man.updatedAt; state.backendLatest = man.latestDate;
     statusEl.textContent = `後端資料：${man.scanStocks} 檔可掃描（共 ${man.stockCount} 檔含完整歷史）｜最新行情 ${man.latestDate}｜更新於 ${fmtUpd(man.updatedAt)}（每日盤後由後端排程自動更新）`;
     log(`後端資料載入完成：${backendStocks.length} 檔，最新 ${man.latestDate}`);
-    refreshStatus(); setProgress(100, '後端資料載入完成');
+    refreshStatus(); setProgress(100, autoScanAfter ? '後端資料載入完成' : '資料載入完成，按「執行篩選」查看符合條件的股票');
+    if (!autoScanAfter && !state.scanDone) { const rb = $('resultBody'); if (rb && rb.querySelector('.skeleton-row')) rb.innerHTML = '<tr><td colspan="19" class="skeleton">條件已預填（範例條件組 B，可修改），按「執行篩選」查看符合條件的股票。</td></tr>'; }
     if (autoScanAfter) runScan();
     return true;
   } catch (e) {
     statusEl.textContent = '後端資料：尚未產生（repo 尚未執行資料回補）— 可先用下方示範資料或 CSV 匯入。';
+    setProgress(0, '後端資料載入失敗，可先用示範資料或 CSV 匯入');
+    if (!state.realStocks.length) { $('dataStatus').textContent = '正式資料尚未載入'; $('sumLine').textContent = '尚未篩選（資料未載入）'; }
     log('後端資料載入失敗（可能尚未回補）：' + e.message);
     return false;
   } finally {
@@ -992,15 +1000,15 @@ function fmtYoyCap(yoy) {
 // 先講狀態對使用者的意思，再帶技術面強弱與命中數，不用術語堆疊。
 function basisText(a) {
   const s = a.strat, hits = a.hit ? a.hit.length : 0;
-  const strength = a.techScore >= 65 ? '技術面強勢' : a.techScore >= 50 ? '技術面中上' : '技術面偏弱';
+  const strength = `技術條件分 ${a.techScore}/100`;
   switch (a.status) {
     case '與條件差距小':
       return a.techScore < 50
-        ? `價已回到價格位置區，技術面偏弱（${a.techScore}/100）`
+        ? `價格位於試算區間（範例）內，技術條件分 ${a.techScore}/100`
         : `價格位於試算區間（範例）內，${strength}（命中 ${hits}/13 項技術條件）`;
-    case '等待回檔':
+    case '價格略高於試算區間':
       return `${strength}（命中 ${hits}/13 項訊號），目前價格高於試算區間（範例）`;
-    case '突破觀察':
+    case '突破試算上緣':
       return `價格剛突破試算區間上緣，${strength}（命中 ${hits}/13 項技術條件）`;
     case '價格偏離均線':
       return `現價高於試算區間上緣 ${fmt(s.distPct, 1)}%，價格偏離均線`;
@@ -1013,15 +1021,15 @@ function basisText(a) {
 // 結論卡的一句話結論：與 basisText 同邏輯、稍完整（帶現價與下一步）
 function conclusionText(a) {
   const s = a.strat, hits = a.hit ? a.hit.length : 0;
-  const strength = a.techScore >= 65 ? '技術面強勢' : a.techScore >= 50 ? '技術面中上' : '技術面偏弱';
+  const strength = `技術條件分 ${a.techScore}/100`;
   switch (a.status) {
     case '與條件差距小':
       return a.techScore < 50
         ? `價格位於試算區間（範例）內，技術條件分 ${a.techScore}/100，命中 ${hits}/13 項技術條件。`
         : `目前價格位於試算區間（範例）內，${strength}（命中 ${hits}/13 項技術條件）。`;
-    case '等待回檔':
+    case '價格略高於試算區間':
       return `${strength}，命中 ${hits}/13 項訊號；現價 ${fmt(a.close)} 高於試算區間（範例）上緣。`;
-    case '突破觀察':
+    case '突破試算上緣':
       return `價格剛突破試算區間上緣，${strength}（命中 ${hits}/13 項技術條件）。`;
     case '價格偏離均線':
       return `現價高於試算區間上緣 ${fmt(s.distPct, 1)}%，價格偏離均線。`;
@@ -1049,9 +1057,9 @@ function currentList() {
   }
   return list;
 }
-const CARD_KEY = [1, 2, 5, 8, 9, 11, 14]; // 手機卡片第一層只顯示七項：代號、名稱、收盤、技術分、條件符合度、狀態、試算區間（範例）；試算下限／試算上緣／風報／原因等其餘欄位收進「展開全部欄位」
-// 狀態固定色票（全站一致）：與條件差距小＝藍綠、等待回檔＝黃、突破觀察＝紫、價格偏離均線＝灰、條件失效＝紅
-const statusBadgeCls = s => s === '與條件差距小' ? 'b-ok' : s === '等待回檔' ? 'b-wait' : s === '突破觀察' ? 'b-info' : s === '條件失效' ? 'b-bad' : 'b-mut';
+const CARD_KEY = [1, 2, 5, 7, 8, 9, 14]; // 簡單模式卡片：收合只顯示代號、名稱、收盤、漲跌幅、技術、符合度、試算區間（範例）；狀態、試算下限／上緣、原因等其餘欄位收進「展開詳細」
+// 狀態固定色票（全站一致）：與條件差距小＝藍綠、價格略高於試算區間＝黃、突破試算上緣＝紫、價格偏離均線＝灰、條件失效＝紅
+const statusBadgeCls = s => s === '與條件差距小' ? 'b-ok' : s === '價格略高於試算區間' ? 'b-wait' : s === '突破試算上緣' ? 'b-info' : s === '條件失效' ? 'b-bad' : 'b-mut';
 function renderList() {
   if (!revActive()) state.revHistShown = false; // 已離開營收模式 → 營收歷史產出狀態不殘留
   updateRevLine();
@@ -1076,9 +1084,9 @@ function renderList() {
       ['排行', i + 1], ['代號', a.code], ['名稱', `${a.name}${revTextHtml(a)}<div class="basis-sub">${escapeHtml(basisText(a))}</div>`], ['市場', a.market], ['最新日期', a.date],
       ['收盤', fmt(a.close)], ['當日漲跌', `<span class="${a.change >= 0 ? 'up' : 'down'}">${fmtSign(a.change)}</span>`],
       ['漲跌幅', `<span class="${a.changePct >= 0 ? 'up' : 'down'}">${fmtSign(a.changePct)}%</span>`],
-      ['技術分', `${a.techScore}/100`],
-      ['條件符合度', `${a.entryScore}/100`],
-      ['與試算區間差距%', fmtSign(a.strat.distPct) + '%'], ['狀態', `<span class="badge ${statusBadgeCls(a.status)}">${a.status}</span>${revBadgeHtml(a)}`], ['週期', a.period], ['策略', a.type],
+      ['技術', `${a.techScore}/100`],
+      ['符合度', `${a.entryScore}/100`],
+      ['與試算區間差距%', fmtSign(a.strat.distPct) + '%'], ['狀態', `<span class="badge ${statusBadgeCls(a.status)}">${a.status}</span>${revBadgeHtml(a)}`], ['週期', a.period], ['價格位置類型', a.type],
       ['試算區間（範例）', `${fmt(a.strat.entryLow)}～${fmt(a.strat.entryHigh)}`], ['試算下限', `${fmt(a.strat.stop)}${distTxt(a.strat.stop, a.close)}`],
       ['試算上緣1 / 2', `${fmt(a.strat.target1)}${distTxt(a.strat.target1, a.close)} / ${fmt(a.strat.target2)}${distTxt(a.strat.target2, a.close)}${a.vlag ? '<div class="vlag">波段大漲後回落，試算上緣僅供參考</div>' : ''}`],
       ['風險報酬', '1 : ' + fmt(a.strat.rr)], ['符合／接近原因', a.reason],
@@ -1094,8 +1102,8 @@ function renderList() {
     lv.innerHTML = `<span class="stop-txt">試算下限 ${fmt(a.strat.stop)}${distTxt(a.strat.stop, a.close)}</span>・<span class="target-txt">試算上緣一 ${fmt(a.strat.target1)}${distTxt(a.strat.target1, a.close)}</span>`;
     tr.appendChild(lv);
     const tg = document.createElement('td');
-    tg.className = 'tg'; tg.textContent = '▾ 展開全部欄位';
-    tg.addEventListener('click', ev => { ev.stopPropagation(); const open = tr.classList.toggle('open'); tg.textContent = open ? '▴ 收合欄位' : '▾ 展開全部欄位'; });
+    tg.className = 'tg'; tg.textContent = '▾ 展開詳細';
+    tg.addEventListener('click', ev => { ev.stopPropagation(); const open = tr.classList.toggle('open'); tg.textContent = open ? '▴ 收合詳細' : '▾ 展開詳細'; });
     tr.appendChild(tg);
     tr.addEventListener('click', () => selectAnalysis(a, true));
     body.appendChild(tr);
@@ -1150,13 +1158,21 @@ function renderList() {
     }
   } else empty.classList.add('hidden');
   if (revView()) updateRevLine(fullList.length, list.length); // 營收標頭計數：篩選後檔數＋實際渲染檔數（顯示檔數截斷）
-  if (fullList.length && (!state.selected || !fullList.some(a => a.code === state.selected.code))) selectAnalysis(list[0], false);
-  else if (state.selected) selectAnalysis(state.selected, false);
+  if (list.length && (!state.selected || !fullList.some(a => a.code === state.selected.code))) selectAnalysis(list[0], false);
+  else if (list.length && state.selected) selectAnalysis(state.selected, false);
+  else if (!list.length && state.selected && !state.results.custom.some(a => a.code === state.selected.code)) {
+    // 名單被篩到空：明細區標示未選取，不留舊股票明細造成誤讀（個股查詢結果除外）
+    state.selected = null; state.selectedStock = null;
+    $('strategyCard').textContent = '目前未選取股票（名單為空）';
+    $('techDetail').textContent = '尚未選取股票';
+    const cv = $('chart'); if (cv) { const c2 = cv.getContext('2d'); c2.clearRect(0, 0, cv.width, cv.height); }
+  }
 }
 
 // ---------- 選股詳細：走勢圖＋策略摘要 (#175, #181-210) ----------
 function selectAnalysis(a, scroll) {
 state.selected = a;
+{ const re = $('inpRiskEntry'); if (re && a.close > 0) re.value = a.close; } // 風險試算起點價帶入現價，可修改
 const stock = stocksNow().find(s => s.code === a.code) || state.realStocks.find(s => s.code === a.code) || state.demoStocks.find(s => s.code === a.code);
 state.selectedStock = stock;
 document.querySelectorAll('#resultBody tr').forEach(tr => {
@@ -1208,7 +1224,7 @@ const pad = (hi - lo) * 0.18 || 1; lo -= pad; hi += pad;
 const X = i => 34 + (W - 44) * i / (n - 1), Y = v => 24 + (H - 52) * (1 - (v - lo) / (hi - lo));
 ctx.strokeStyle = '#24497c'; ctx.fillStyle = '#9db8d8';
 for (let g = 0; g < 5; g++) { const v = lo + (hi - lo) * g / 4, y = Y(v); ctx.beginPath(); ctx.moveTo(34, y); ctx.lineTo(W - 10, y); ctx.stroke(); ctx.fillText(v.toFixed(1), 2, y + 4);}
-for (let g = 0; g < 5; g++) { const i = Math.round((n - 1) * g / 4); const label = dates[i].slice(5); ctx.fillText(label, Math.max(34, Math.min(X(i) - 14, W - 10 - label.length * 7)), H - 6);}
+for (let g = 0; g < 5; g++) { const i = Math.round((n - 1) * g / 4); const label = dates[i]; ctx.fillText(label, Math.max(34, Math.min(X(i) - 28, W - 10 - label.length * 6.2)), H - 6);}
 const lines = [[s.entryLow, '#38bdf8', '試算下緣'], [s.entryHigh, '#38bdf8', '試算上緣'], [s.stop, '#ff5252', '試算下限'], [s.target1, '#35c759', '試算上緣1'], [s.target2, '#a3e635', '試算上緣2']];
 ctx.setLineDash([5, 4]);
 // 先決定每條價位線的 y：範圍內用實際位置；超出範圍在邊緣畫短線，同側多條逐條錯開
@@ -1273,7 +1289,7 @@ function inCurrentLists(a) {
 function whyOut(a) {
   const o = scanOpts(), s = a.strat;
   if (!s || !(s.stop > 0) || !(s.target1 > s.entryLow) || a.avgAmount20M == null)
-    return { cat: '資料不足', detail: '策略價位或成交額資料不足，無法完成判斷' };
+    return { cat: '資料不足', detail: '試算價位或成交額資料不足，無法完成判斷' };
   if (a.techScore < o.minTech) return { cat: '技術分不足', detail: `技術分 ${a.techScore}，未達 ${o.minTech}` };
   if (a.avgAmount20M < o.minAvgAmountM) return { cat: '成交額不足', detail: `近 20 日均成交額 ${fmt(a.avgAmount20M, 1)} 百萬元，未達 ${o.minAvgAmountM} 百萬元` };
   if (s.rr < 1.5) return { cat: '風報不足', detail: `風險報酬 1：${fmt(s.rr)}，未達 1.5` };
@@ -1285,14 +1301,14 @@ function whyOut(a) {
 function whyLineHtml(a) {
   if (inCurrentLists(a)) {
     const top = topHitNames(a);
-    return `<div class="sc-why">為何入選：共命中 ${a.hit.length}／13 項訊號${top.length ? `，主要成立：${escapeHtml(top.map(h => `${h.name}（+${h.pts}）`).join('、'))}` : ''}</div>`;
+    return `<div class="sc-why">符合條件的主因：共命中 ${a.hit.length}／13 項訊號${top.length ? `，主要成立：${escapeHtml(top.map(h => `${h.name}（+${h.pts}）`).join('、'))}` : ''}</div>`;
   }
   const w = whyOut(a);
   return w ? `<div class="sc-why">為何未符合條件：${w.cat}（${escapeHtml(w.detail)}）</div>` : '';
 }
 // 卡片歷史統計：與「歷史表現」分頁同一份 historyStats（同預設條件、同口徑），
-// 試算上緣一/二觸及比例為兩種價格位置方式（直接買＋等回檔）在最長持有天數下以筆數加權合併；
-// 狀態為等待回檔者加列等回檔組的整體成交率與平均等待天數（此股過去訊號的整體統計，非單一訊號數字）。
+// 試算上緣一/二觸及比例為兩種價格位置方式（訊號日持有＋回到區間）在最長持有天數下以筆數加權合併；
+// 狀態為價格略高於試算區間者加列回到區間組的整體計入率與平均等待天數（此股過去訊號的整體統計，非單一訊號數字）。
 function cardHistoryHtml(a) {
   const h = a._history;
   if (!h || !h.days || a._historySig !== histCtx(a).sig) return '';
@@ -1301,8 +1317,8 @@ function cardHistoryHtml(a) {
   let cnt = 0, t1 = 0, t2 = 0;
   for (const g of ['direct', 'wait']) { const s = h[g][hh]; if (s && s.count) { cnt += s.count; t1 += s.targetHit * s.count; t2 += (s.target2Hit || 0) * s.count; } }
   if (!cnt) return '';
-  let line = `歷史統計（${(a._historyCond || {}).name || '目前'}條件・此股過去訊號的整體統計）：抱滿 ${hh} 天，試算上緣一曾觸及 ${fmt(t1 / cnt, 1)}%、試算上緣二曾觸及 ${fmt(t2 / cnt, 1)}%`;
-  if (a.status === '等待回檔' && h.wait.signalDays) line += `\n等待回檔整體統計：歷史成交率 ${fmt(h.wait.fillRate, 1)}%、平均等 ${fmt(h.wait.avgWaitDays, 1)} 天成交`;
+  let line = `歷史統計（${(a._historyCond || {}).name || '目前'}條件・此股過去訊號的整體統計）：持有滿 ${hh} 天，試算上緣一曾觸及 ${fmt(t1 / cnt, 1)}%、試算上緣二曾觸及 ${fmt(t2 / cnt, 1)}%`;
+  if (a.status === '價格略高於試算區間' && h.wait.signalDays) line += `\n價格略高於試算區間組整體統計：歷史計入率 ${fmt(h.wait.fillRate, 1)}%、平均 ${fmt(h.wait.avgWaitDays, 1)} 天後回到區間內`;
   if (h.days < 10) line += '\n（訊號出現次數少於 10 次，參考價值低）';
   return `<div class="sc-hist">${escapeHtml(line)}</div>`;
 }
@@ -1327,7 +1343,7 @@ function renderStrategyCard(a) {
 const s = a.strat, demo = a.isDemo? '虛構示範資料｜勿用於投資\n': '';
 const ri = a.isDemo ? null : revInfo(a.code);
 $('strategyCard').innerHTML =
-`${demo ? `<div class="sc-demo">${demo.trim()}</div>` : ''}<div class="sc-title">${a.code} ${a.name}｜技術分 ${a.techScore} / 100<button type="button" class="info-btn" data-explain title="技術分／條件符合度計算說明">?</button>｜條件符合度 ${a.entryScore} / 100<button type="button" class="info-btn" data-explain title="技術分／條件符合度計算說明">?</button></div>
+`${demo ? `<div class="sc-demo">${demo.trim()}</div>` : ''}<div class="sc-title">${a.code} ${a.name}｜技術分 ${a.techScore} / 100<button type="button" class="info-btn" data-explain title="技術條件分：13 項技術條件符合的程度，分數越高符合越多項">ⓘ</button>｜條件符合度 ${a.entryScore} / 100<button type="button" class="info-btn" data-explain title="條件符合度：價格與試算區間距離等因素的綜合符合程度，分數越高越接近這組條件">ⓘ</button></div>
 <div class="sc-meta">資料截至 ${a.date}｜盤後資料、非即時行情</div>
 <div class="concl-card"><span class="badge ${statusBadgeCls(s.status)}">${s.status}</span><div class="concl-line">${escapeHtml(conclusionText(a))}</div><div class="concl-chips"><span class="chip">技術分 ${a.techScore}/100</span><span class="chip">條件符合度 ${a.entryScore}/100</span><span class="chip">資料 ${a.date}・盤後</span></div></div>
 <div class="kv-grid">
@@ -1338,12 +1354,12 @@ $('strategyCard').innerHTML =
 <div><span>試算上緣一／試算上緣二</span><b class="target-txt">${fmt(s.target1)}${distTxt(s.target1, a.close)} / ${fmt(s.target2)}${distTxt(s.target2, a.close)}</b></div>${a.vlag ? '\n<div class="vlag-note">波段大漲後回落，試算上緣僅供參考</div>' : ''}${ri ? `\n<div><span>最新月營收（${ri.m}）</span><b>年增 ${fmtSign(ri.yoy, 1)}%</b></div>` : ''}
 <div><span>與試算區間差距區</span><b>${fmt(s.distPct)}%</b></div>
 <div><span>風險報酬比</span><b>1 : ${fmt(s.rr)}</b></div>
-<div><span>操作策略／持有期間</span><b>${s.period}／${s.holding}</b></div>
-<div><span>價格位置策略類型</span><b>${s.type}</b></div>
+<div><span>週期分類／統計持有期間</span><b>${s.period}／${s.holding}</b></div>
+<div><span>價格位置類型</span><b>${s.type}</b></div>
 </div>${whyLineHtml(a)}${cardHistoryHtml(a)}
-<div class="sc-notes">策略計算依據：${s.basis}｜試算上緣一以 1.8 倍風險估算，非預測
-條件明細：${s.trigger}
-策略失效條件：${s.invalid}
+<div class="sc-notes">計算依據：${s.basis}｜試算上緣一以 1.8 倍風險估算，非預測
+區間定義：${s.trigger}
+條件不成立的定義：${s.invalid}
 指標快覽：RSI ${fmt(a.ind.rsi14.at(-1), 1)}｜K ${fmt(a.ind.k.at(-1), 1)}／D ${fmt(a.ind.d.at(-1), 1)}｜量比 ${fmt(a.volRatio)}｜ATR ${fmt(a.ind.atr14.at(-1))}
 說明：歷史價位不保證成交；試算下限與試算上緣為技術情境推導的範例值，可在下方風險試算以你的參數重算。</div>`;
 }
@@ -1357,7 +1373,7 @@ const top = topHitNames(a, 5);
 const allSignals = [...a.hit.map(h => `${h.name} +${h.pts}（成立）`), ...a.miss.map(h => `${h.name}（未成立，${h.pts} 分）`)].join('、');
 $('techDetail').innerHTML =
 `<div class="tech-legend">MA＝均線（平均成本）・RSI＝熱度（70 以上偏熱）・ATR＝波動大小・乖離＝離均線遠近</div>` +
-`<div class="tech-head">技術分 ${a.techScore} / 100<button type="button" class="info-btn" data-explain title="技術分／條件符合度計算說明">?</button>｜條件符合度 ${a.entryScore} / 100<button type="button" class="info-btn" data-explain title="技術分／條件符合度計算說明">?</button></div>` +
+`<div class="tech-head">技術分 ${a.techScore} / 100<button type="button" class="info-btn" data-explain title="條件符合度：價格與試算區間距離等因素的綜合符合程度，分數越高越接近這組條件">ⓘ</button>｜條件符合度 ${a.entryScore} / 100<button type="button" class="info-btn" data-explain title="條件符合度：價格與試算區間距離等因素的綜合符合程度，分數越高越接近這組條件">ⓘ</button></div>` +
 `<div class="tech-sum">命中 ${a.hit.length}／13 項${top.length ? `｜主要成立：${escapeHtml(top.map(h => `${h.name} +${h.pts}`).join('、'))}` : '｜目前沒有成立的訊號'}</div>` +
 sub('全部 13 項訊號', escapeHtml(allSignals || '無')) +
 sub('條件符合度拆解', `基礎 ${p.base}｜距離扣分 ${fmt(p.distPenalty, 1)}｜技術加分 +${fmt(p.techBonus, 1)}｜成交量加分 +${fmt(p.volBonus, 1)}｜風報加分 +${fmt(p.rrBonus, 1)}｜波動扣分 ${fmt(p.atrPenalty, 1)} → ${a.entryScore} 分`) +
@@ -1373,6 +1389,7 @@ async function queryStock() {
 if (state.busy) return noteBusy();
 if (state.mode === 'real' && state.backendLoading) { setProgress(0, '後端資料載入中，請稍候再查詢'); return; }
 const q = $('inpQuery').value.trim();
+const qe0 = $('queryError'); if (qe0) { qe0.textContent = ''; qe0.classList.add('hidden'); }
 if (!q) { alert('請輸入股票代號或名稱'); return;}
 let pool = stocksNow();
 let found = pool.filter(s => s.code === q.padStart(4, '0') || s.code === q);
@@ -1384,6 +1401,7 @@ found = found.filter(s => s.code === pick.trim().padStart(4, '0'));
 }
 if (!found.length && backendLoaded) {
 setProgress(30, `查詢「${q}」中…`); // 補抓完整歷史需要一點時間，先給即時回饋，不要讓畫面像沒反應
+const qe1 = $('queryError'); if (qe1) { qe1.textContent = `查詢「${q}」中…`; qe1.classList.remove('hidden'); }
 const full = await ensureFullHistory({ code: q.padStart(4, '0'), isDemo: false });
 if (full && full.bars && full.bars.close.length) found = [full];
 }
@@ -1391,7 +1409,8 @@ if (!found.length) {
 // 查無此代號/名稱：在查詢區附近（進度列）＋紀錄都明講查無，且不更動目前顯示的個股明細，
 // 避免使用者以為按鈕壞掉、或把畫面上別檔的明細誤認成查詢結果。
 const isCode = /^\d{1,6}$/.test(q);
-const msg = isCode ? `查無代號 ${q}，請確認代號是否正確` : `查無「${q}」，請確認代號或名稱是否正確`;
+const msg = isCode ? `查無代號 ${q}，請確認是否為上市／上櫃代號` : `查無「${q}」，請確認代號或名稱是否正確`;
+const qe = $('queryError'); if (qe) { qe.textContent = msg; qe.classList.remove('hidden'); }
 setProgress(0, msg);
 log(`個股查詢：${msg}`);
 return;
@@ -1401,7 +1420,7 @@ const stock = (typeof TWCore.filterBars === 'function') ? { ...foundStock, bars:
 if (stock.bars.close.length < 125) { alert(`「${stock.code} ${stock.name}」歷史行情僅 ${stock.bars.close.length} 日，不足 125 日，無法完成技術分析。`); return;}
 let a = null;
 try { a = TWCore.analyze(stock, $('selPeriod').value);} catch (e) {}
-if (!a) { alert('策略無法計算（資料不足或 ATR 異常）'); return;}
+if (!a) { alert('試算價位無法計算（資料不足或 ATR 異常）'); return;}
 a.reason = '個股查詢結果（不列入每日符合條件排行）';
 state.results.custom = [a];
 if (!revView()) { $('selList').value = 'custom'; renderList(); } // 營收模式：下拉只有營收檢視（無 custom 選項），不硬塞；個股明細照常由 selectAnalysis 呈現，名單維持營收檢視
@@ -1568,22 +1587,22 @@ const t = +$('inpMinTech').value || 0, e = +$('inpMinEntry').value || 0;
 for (const k in PRESETS) if (PRESETS[k].tech === t && PRESETS[k].entry === e) return PRESETS[k].label;
 return '自訂門檻';
 }
-// 回測假設／成本／成交規則的說明文字（「回測說明」摺疊與完整統計明細共用同一份，口徑一致）
+// 統計假設／成本／成交規則的說明文字（「統計說明」摺疊與完整統計明細共用同一份，口徑一致）
 function historyHeadFoot(a) {
 const c = a._historyCond || { name: '範例條件組 B（標準）', tech: 65, entry: 45, period: (a.strat && a.strat.period) || a.period || '短線' };
-const head = `算法：翻這檔股票的完整歷史，每次達到『${c.name}』符合條件條件（技術 ≥${c.tech}、價格位置 ≥${c.entry}、狀態非條件失效、風報比 ≥1.5）的那天，照當天狀態模擬持有（天數依這檔的週期 ${c.period}，報酬已先扣交易成本約 0.5%）：\n狀態是與條件差距小或突破觀察，以當天收盤為持有起點；狀態是等待回檔，5 天內收盤回到試算區間上緣才計入，沒等到不計入。連續達標的日子合併算一波。`;
-const foot = '「賺錢」指扣掉成本後報酬大於 0；「曾漲到試算上緣／曾跌到試算下限」指持有期間盤中有碰到（等回檔組以實際持有起點日與當天價位起算）。這是簡單統計，不是照策略實際交易的回測；出現次數少於 10 次時，參考價值低。';
+const head = `算法：翻這檔股票的完整歷史，每次達到『${c.name}』符合條件條件（技術 ≥${c.tech}、價格位置 ≥${c.entry}、狀態非條件失效、風報比 ≥1.5）的那天，照當天狀態模擬持有（天數依這檔的週期 ${c.period}，報酬已先扣交易成本約 0.5%）：\n狀態是與條件差距小或突破試算上緣，以當天收盤為持有起點；狀態是價格略高於試算區間，5 天內收盤回到試算區間上緣才計入，未回到區間內不計入。連續達標的日子合併算一波。`;
+const foot = '「▲ 報酬為正」指扣掉成本後報酬大於 0；「曾漲到試算上緣／曾跌到試算下限」指持有期間盤中有碰到（回到區間組以實際持有起點日與當天價位起算）。這是簡單統計，不是實際交易的回測；出現次數少於 10 次時，參考價值低。';
 return { head, foot };
 }
 function renderHistoryText(a) {
 const h = a._history;
 const hs = a._historyHorizons || [5, 10, 20];
 const { head, foot } = historyHeadFoot(a);
-if (!h.days) return head + '\n過去沒有達到過這套條件的紀錄（條件太嚴或歷史不足），可換較寬的風格再看。\n' + foot;
-const rows = g => hs.filter(k => h[g][k] && h[g][k].count > 0).map(k => `抱 ${k} 天｜賺錢 ${fmt(h[g][k].upRatio, 1)}%｜平均 ${fmtSign(h[g][k].avgRet)}%｜中位數 ${fmtSign(h[g][k].medRet)}%｜曾漲到試算上緣 ${fmt(h[g][k].targetHit, 1)}%｜曾跌到試算下限 ${fmt(h[g][k].stopHit, 1)}%`);
+if (!h.days) return head + '\n過去沒有達到過這套條件的紀錄（條件太嚴或歷史不足），可換較寬的條件組再看。\n' + foot;
+const rows = g => hs.filter(k => h[g][k] && h[g][k].count > 0).map(k => `持有 ${k} 天｜▲ 報酬為正 ${fmt(h[g][k].upRatio, 1)}%｜平均 ${fmtSign(h[g][k].avgRet)}%｜中位數 ${fmtSign(h[g][k].medRet)}%｜曾漲到試算上緣 ${fmt(h[g][k].targetHit, 1)}%｜曾跌到試算下限 ${fmt(h[g][k].stopHit, 1)}%`);
 let s = head + `\n出現 ${h.waves} 波・共 ${h.days} 個價格位置日`;
-if (h.direct.days) { s += `\n直接買（狀態：與條件差距小・突破觀察）｜共 ${h.direct.days} 個價格位置日`; const r = rows('direct'); if (r.length) s += '\n' + r.join('\n'); }
-if (h.wait.signalDays) { s += `\n等回檔才買（狀態：等待回檔）｜共 ${h.wait.signalDays} 個訊號日，等到 ${h.wait.filled} 個，成交率 ${fmt(h.wait.fillRate, 1)}%`; const r = rows('wait'); if (r.length) s += '\n' + r.join('\n'); }
+if (h.direct.days) { s += `\n訊號日持有（狀態：與條件差距小・突破試算上緣）｜共 ${h.direct.days} 個價格位置日`; const r = rows('direct'); if (r.length) s += '\n' + r.join('\n'); }
+if (h.wait.signalDays) { s += `\n回到區間內才計入（狀態：價格略高於試算區間）｜共 ${h.wait.signalDays} 個訊號日，其中 ${h.wait.filled} 個回到區間內，計入率 ${fmt(h.wait.fillRate, 1)}%`; const r = rows('wait'); if (r.length) s += '\n' + r.join('\n'); }
 return s + '\n' + foot;
 }
 // 卡片式總覽：數字全取自同一份 historyStats 輸出；完整文字明細收進摺疊區（renderHistoryText 原樣）
@@ -1592,37 +1611,37 @@ return s + '\n' + foot;
 function renderHistory(a) {
 const el = $('historyResult');
 const h = a._history;
-if (!h.days) { el.textContent = '過去沒有達到過這套條件的紀錄（條件太嚴或歷史不足），可換較寬的風格再看。'; return; }
+if (!h.days) { el.textContent = '過去沒有達到過這套條件的紀錄（條件太嚴或歷史不足），可換較寬的條件組再看。'; return; }
 const hs = a._historyHorizons || [5, 10, 20];
 const lastH = hs[hs.length - 1];
 const selH = hs.includes(a._selHorizon) ? a._selHorizon : lastH;
 const metric = a._btMetric === 'med' ? 'med' : 'avg';
-// 成交率＝實際有買到的筆數（直接買日數＋等回檔成交數）／全部訊號日；無等回檔組時恆為 100%
+// 計入率＝實際計入的筆數（訊號日持有日數＋回到區間內計入數）／全部訊號日；無回到區間組時恆為 100%
 const fillRate = (h.direct.days + h.wait.filled) / h.days * 100;
 const bigPct = g => (h[g][selH] && h[g][selH].count > 0) ? fmt(h[g][selH].upRatio, 1) + '%' : '—';
 let cmp = '';
-const cmpCap = g => { // 比較卡的說明帶實際筆數；少於 10 筆直接在卡上提醒，不藏進回測說明摺疊
+const cmpCap = g => { // 比較卡的說明帶實際筆數；少於 10 筆直接在卡上提醒，不藏進統計說明摺疊
   const s = h[g][selH]; const cnt = s && s.count ? s.count : 0;
   return `${selH} 日正報酬比例${cnt ? `・共 ${cnt} 筆` : ''}${cnt && cnt < 10 ? '（少於 10 筆，參考價值低）' : ''}`;
 };
 if (h.direct.days) cmp += `<div class="bt-cmp-card"><div class="bt-cmp-name">訊號日持有</div><div class="bt-cmp-num">${bigPct('direct')}</div><div class="bt-cmp-cap">${cmpCap('direct')}</div></div>`;
 if (h.wait.signalDays) cmp += h.wait.filled
-? `<div class="bt-cmp-card"><div class="bt-cmp-name">等待回檔</div><div class="bt-cmp-num">${bigPct('wait')}</div><div class="bt-cmp-cap">${cmpCap('wait')}</div></div>`
-: `<div class="bt-cmp-card"><div class="bt-cmp-name">等待回檔</div><div class="bt-cmp-num">—</div><div class="bt-cmp-cap">無成交</div></div>`;
+? `<div class="bt-cmp-card"><div class="bt-cmp-name">價格略高於試算區間</div><div class="bt-cmp-num">${bigPct('wait')}</div><div class="bt-cmp-cap">${cmpCap('wait')}</div></div>`
+: `<div class="bt-cmp-card"><div class="bt-cmp-name">價格略高於試算區間</div><div class="bt-cmp-num">—</div><div class="bt-cmp-cap">無計入</div></div>`;
 const cmpCls = (h.direct.days ? 1 : 0) + (h.wait.signalDays ? 1 : 0) === 1 ? 'bt-cmp one' : 'bt-cmp';
 const chips = hs.map(k => `<button type="button" class="bt-chip${k === selH ? ' active' : ''}" data-h="${k}">${k} 天</button>`).join('');
 const cell = (g, k) => { const s = h[g][k]; if (!s || !s.count) return '<td>—</td>'; const v = metric === 'med' ? s.medRet : s.avgRet; const cls = v > 0 ? 'bt-pos' : v < 0 ? 'bt-neg' : ''; return `<td class="${cls}">${fmtSign(v)}%</td>`; };
 const rowsHtml = hs.map(k => `<tr><td class="bt-l">${k} 天</td>${cell('direct', k)}${cell('wait', k)}</tr>`).join('');
 el.innerHTML =
-`<div class="bt-title">策略回測總覽</div>`
+`<div class="bt-title">歷史統計總覽</div>`
 + (h.waves < 10 ? `<div class="bt-small-note">訊號波次僅 ${h.waves} 波，少於 10 次，參考價值低——下面的百分比請保守看待。</div>` : '')
 + `<div class="bt-stats"><div class="bt-stat"><span class="bt-stat-label">訊號波次</span><span class="bt-stat-num">${h.waves}</span></div>`
 + `<div class="bt-stat"><span class="bt-stat-label">價格位置日</span><span class="bt-stat-num">${h.days}</span></div>`
-+ `<div class="bt-stat"><span class="bt-stat-label">成交率</span><span class="bt-stat-num rate">${fmt(fillRate, 1)}<span class="bt-unit">%</span></span></div></div>`
++ `<div class="bt-stat"><span class="bt-stat-label">計入率</span><span class="bt-stat-num rate">${fmt(fillRate, 1)}<span class="bt-unit">%</span></span></div></div>`
 + `<div class="bt-sec"><div class="bt-sec-title">不同價格位置方式比較</div><div class="bt-chips">${chips}</div><div class="${cmpCls}">${cmp}</div></div>`
 + `<div class="bt-sec"><div class="bt-sec-title">持有期間比較<span class="bt-sec-note bt-toggle" id="btMetricToggle" title="點一下切換平均／中位數">${metric === 'med' ? '中位數' : '平均'}報酬率 ⇄</span></div>`
-+ `<table class="bt-table"><thead><tr><th class="bt-l">持有</th><th>訊號日持有</th><th>等待回檔</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
-+ `<details class="bt-detail"><summary>回測說明</summary><div class="bt-detail-text bt-explain-text"></div></details>`
++ `<table class="bt-table"><thead><tr><th class="bt-l">持有</th><th>訊號日持有</th><th>價格略高於試算區間</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
++ `<details class="bt-detail"><summary>統計說明</summary><div class="bt-detail-text bt-explain-text"></div></details>`
 + `<details class="bt-detail"><summary>完整統計明細</summary><div class="bt-detail-text"></div></details>`;
 { const hf = historyHeadFoot(a); el.querySelector('.bt-explain-text').textContent = hf.head + '\n' + hf.foot; }
 el.querySelector('.bt-detail-text:not(.bt-explain-text)').textContent = renderHistoryText(a);
@@ -1759,7 +1778,7 @@ const X = g => plotL + slotW * (g - start + 0.5);
 ctx.font = '11px sans-serif';
 for (let gi = 0; gi < 5; gi++) { const v = lo + (hi - lo) * gi / 4, y = Y(v); ctx.strokeStyle = '#24497c'; ctx.beginPath(); ctx.moveTo(plotL, y); ctx.lineTo(plotR, y); ctx.stroke(); ctx.fillStyle = '#9db8d8'; ctx.fillText(v.toFixed(1), plotR + 5, y + 4); }
 ctx.fillStyle = '#9db8d8';
-for (let gi = 0; gi < 4; gi++) { const g = start + Math.round((count - 1) * gi / 3); const label = klState.unit === 'M' ? agg.endDates[g].slice(0, 7) : agg.endDates[g].slice(5); ctx.fillText(label, Math.max(plotL, Math.min(X(g) - 14, W - 44)), H - 4); }
+for (let gi = 0; gi < 4; gi++) { const g = start + Math.round((count - 1) * gi / 3); const label = klState.unit === 'M' ? agg.endDates[g].slice(0, 7) : agg.endDates[g]; ctx.fillText(label, Math.max(plotL, Math.min(X(g) - 28, W - 66)), H - 4); }
 const bodyW = Math.max(1, Math.min(9, slotW * 0.62));
 for (let g = start; g < start + count; g++) {
   const up = agg.close[g] >= agg.open[g];
@@ -1774,7 +1793,7 @@ for (let g = start; g < start + count; g++) {
   const y1 = Y(Math.max(agg.open[g], agg.close[g])), y2 = Y(Math.min(agg.open[g], agg.close[g]));
   ctx.fillRect(x - bodyW / 2, y1, bodyW, Math.max(1, y2 - y1));
 }
-// 標記：實心＝已成交（顏色依 selH 該筆報酬），空心灰＝整波未成交
+// 標記：實心＝已計入（顏色依 selH 該筆報酬），空心灰＝整波未計入
 klState.markers = [];
 const selH = klSelH(klState.a);
 const klLegendH = $('klineLegendH'); if (klLegendH) klLegendH.textContent = selH; // 圖例天數跟著比較天數走
@@ -1796,9 +1815,9 @@ for (const m of klState.markers) { const d = Math.hypot(m.x - x, m.y - y); if (d
 const selH = klSelH(a);
 if (best) {
   const e = best.e;
-  const split = `價格位置日 ${e.days} 天（直接買 ${e.direct}・等回檔成交 ${e.waitFilled}・未成交 ${e.unfilled}）`;
-  if (e.filled) { const r = e.rets[selH]; info.textContent = `第 ${e.wave} 波｜${split}\n${e.date} ${e.group === 'direct' ? '訊號日持有' : '等待回檔成交'}｜持有起點 ${fmt(e.price)}｜抱 ${selH} 天 ${r == null ? '—（資料不足）' : fmtSign(r) + '%'}`; }
-  else info.textContent = `第 ${e.wave} 波｜${split}\n${e.sigDate} 等待回檔訊號，5 天內沒回到價格位置區（未成交）`;
+  const split = `價格位置日 ${e.days} 天（訊號日持有 ${e.direct}・回到區間內計入 ${e.waitFilled}・未計入 ${e.unfilled}）`;
+  if (e.filled) { const r = e.rets[selH]; info.textContent = `第 ${e.wave} 波｜${split}\n${e.date} ${e.group === 'direct' ? '訊號日持有' : '回到區間內計入'}｜持有起點 ${fmt(e.price)}｜持有 ${selH} 天 ${r == null ? '—（資料不足）' : fmtSign(r) + '%'}`; }
+  else info.textContent = `第 ${e.wave} 波｜${split}\n${e.sigDate} 價格略高於試算區間的訊號，其後 5 個交易日內收盤未回到試算區間內（未計入）`;
   return;
 }
 const agg = klState.agg;
@@ -1819,14 +1838,14 @@ const fname = `twstock-${String(date).replace(/-/g, '')}.xlsx`; // 固定英文�
 const rec = state.results.candidates, watch = state.results.watch;
 if (!rec.length &&!watch.length) { alert('目前沒有可匯出的符合條件或觀察名單'); return;}
 if (!window.XLSX) { // CDN 未載入時退回 CSV（Excel 可開啟）
-const rows = [['代號', '名稱', '市場', '日期', '收盤', '技術分', '條件符合度', '狀態', '週期', '策略', '試算區間（範例）', '試算下限', '試算上緣1', '試算上緣2', '風險報酬', '原因'],
+const rows = [['代號', '名稱', '市場', '日期', '收盤', '技術分', '條件符合度', '狀態', '週期', '價格位置類型', '試算區間（範例）', '試算下限', '試算上緣1', '試算上緣2', '風險報酬', '原因'],
 ...rec.map(a => [a.code, a.name, a.market, a.date, a.close, a.techScore, a.entryScore, a.status, a.period, a.type, `${a.strat.entryLow}~${a.strat.entryHigh}`, a.strat.stop, a.strat.target1, a.strat.target2, a.strat.rr, a.reason])];
 const csv = '\uFEFF' + rows.map(r => r.map(x => `"${String(x?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
 download(new Blob([csv], { type: 'text/csv'}), fname.replace('.xlsx', '.csv'));
 log('Excel 套件未載入，已改匯出 CSV'); setProgress(100, '已匯出 CSV（Excel 套件未載入，改存 CSV）'); return;
 }
 const wb = XLSX.utils.book_new();
-const head = ['代號', '名稱', '市場', '最新日期', '收盤', '當日漲跌', '漲跌幅%', '技術分', '條件符合度', '與試算區間差距%', '狀態', '週期', '策略', '試算下緣', '試算上緣', '試算下限', '試算上緣1', '試算上緣2', '風險報酬', '條件明細', '原因'];
+const head = ['代號', '名稱', '市場', '最新日期', '收盤', '當日漲跌', '漲跌幅%', '技術分', '條件符合度', '與試算區間差距%', '狀態', '週期', '價格位置類型', '試算下緣', '試算上緣', '試算下限', '試算上緣1', '試算上緣2', '風險報酬', '條件明細', '原因'];
 const toRow = a => [a.code, a.name, a.market, a.date, a.close, a.change, +a.changePct.toFixed(2), a.techScore, a.entryScore, +a.strat.distPct.toFixed(2), a.status, a.period, a.type, a.strat.entryLow, a.strat.entryHigh, a.strat.stop, a.strat.target1, a.strat.target2, +a.strat.rr.toFixed(2), a.strat.trigger, a.reason];
 const sheet = (name, rows) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = rows[0].map(() => ({ wch: 14})); XLSX.utils.book_append_sheet(wb, ws, name);};
 sheet('選股排行', [head,...rec.map(toRow)]);
@@ -1917,7 +1936,7 @@ $('btnStop').addEventListener('click', () => { state.stopFlag = true;});
 $('btnStopCompact').addEventListener('click', () => { state.stopFlag = true;});
 function openExplain() {
 $('explainBody').innerHTML = '<table><tr><th>項目</th><th>加分</th><th>成立條件</th></tr>' +
-[['MA多頭排列', 10, 'MA5＞MA20＞MA60'], ['均線黃金交叉', 8, 'MA5 上穿 MA20'], ['MACD翻多', 10, 'MACD 上穿訊號線'], ['RSI偏多', 8, 'RSI14 介於 50～75'], ['KD黃金交叉', 6, 'K 上穿 D'], ['布林偏多', 6, '收盤＞MA20 且 ≤ 布林上緣 102%'], ['成交量放大', 10, '量比 ≥ 1.5'], ['OBV偏多', 6, 'OBV 高於前20日最高'], ['ADX強勢', 6, 'ADX ≥ 25 且 +DI＞-DI'], ['突破前高', 10, '收盤突破前20日最高價'], ['Supertrend翻多', 8, 'Supertrend 多頭狀態'], ['一目均衡表偏多', 6, '收盤高於雲層且轉換線＞基準線'], ['MFI偏多', 6, 'MFI14 ≥ 50']]
+[['MA多頭排列', 10, 'MA5＞MA20＞MA60'], ['均線黃金交叉', 8, 'MA5 上穿 MA20'], ['MACD翻多', 10, 'MACD 上穿訊號線'], ['RSI偏多', 8, 'RSI14 介於 50～75'], ['KD黃金交叉', 6, 'K 上穿 D'], ['布林偏多', 6, '收盤＞MA20 且 ≤ 布林上緣 102%'], ['成交量放大', 10, '量比 ≥ 1.5'], ['OBV偏多', 6, 'OBV 高於前20日最高'], ['ADX趨勢強度', 6, 'ADX ≥ 25 且 +DI＞-DI'], ['突破前高', 10, '收盤突破前20日最高價'], ['Supertrend翻多', 8, 'Supertrend 多頭狀態'], ['一目均衡表偏多', 6, '收盤高於雲層且轉換線＞基準線'], ['MFI偏多', 6, 'MFI14 ≥ 50']]
 .map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('') + '</table>';
 $('explainDialog').showModal();
 }
@@ -2003,9 +2022,10 @@ $('inpRevTier').addEventListener('change', async () => {
     syncRevButton(); // 預設模式：只存設定並更新營收鈕副標（分層自訂標記），不打斷目前畫面
   }
 });
-idb.open().then(async () => { const saved = await idb.get('realStocks'); if (Array.isArray(saved) && saved.length) { state.realStocks = saved; log(`已還原先前匯入資料 ${saved.length} 檔`);} refreshStatus(); loadBackendData(true); }).catch(() => { refreshStatus(); loadBackendData(true); });
+idb.open().then(async () => { const saved = await idb.get('realStocks'); if (Array.isArray(saved) && saved.length) { state.realStocks = saved; log(`已還原先前匯入資料 ${saved.length} 檔`);} refreshStatus(); loadBackendData(false); }).catch(() => { refreshStatus(); loadBackendData(false); });
 refreshStatus();
-log('台股 AI 股票篩選與研究工具 V2.0（網頁版）就緒。建議先按「載入離線示範資料」體驗完整流程。');
+setProgress(5, '載入中…正在取得後端資料包');
+log('台股 AI 股票篩選與研究工具 V2.0（網頁版）啟動，資料載入中。');
 }
 const SORT_GETTERS = [a => 0, a => a.code, a => a.name, a => a.market, a => a.date, a => a.close, a => a.change, a => a.changePct, a => a.techScore, a => a.entryScore, a => a.strat.distPct, a => a.status, a => a.period, a => a.type, a => a.strat.entryLow, a => a.strat.stop, a => a.strat.target1, a => a.strat.rr, a => a.reason];
 let sortAsc = false;
@@ -2076,9 +2096,9 @@ document.addEventListener('DOMContentLoaded', () => {
     const entry = parseFloat($('inpRiskEntry').value);
     const down = parseFloat($('inpRiskDown').value), up = parseFloat($('inpRiskUp').value);
     const out = $('riskCalcOut');
-    if (!Number.isFinite(entry) || entry <= 0) { out.textContent = '請輸入假設持有起點價（範例值可自行修改）。'; return; }
+    if (!Number.isFinite(entry) || entry <= 0) { out.textContent = '請輸入假設持有起點價（元）。'; return; }
     const lo = entry * (1 - (down || 0) / 100), hi = entry * (1 + (up || 0) / 100);
-    out.textContent = `依你的參數試算：下限 ${lo.toFixed(2)}（-${down || 0}%）、上緣 ${hi.toFixed(2)}（+${up || 0}%）。試算結果不是價格建議。`;
+    out.textContent = `依你的參數試算：下限 ${lo.toFixed(2)} 元（-${down || 0}%）、上緣 ${hi.toFixed(2)} 元（+${up || 0}%）。試算結果不是價格建議。`;
   });
   for (const [id, kind] of [['btnTerms', 'terms'], ['btnPrivacy', 'privacy'], ['btnRefund', 'refund']]) {
     const b = $(id); if (b) b.addEventListener('click', () => showTerms(kind));

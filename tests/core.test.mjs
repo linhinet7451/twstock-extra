@@ -53,7 +53,7 @@ ok(mixedRes.stats.scanned === 3, 'mode date scans majority stocks');
 ok(mixedRes.stats.qualityBad === 1, 'mode date excludes minority ahead stock');
 
 // 歷史訊號（訊號＝目前所選風格的完整符合條件條件，逐日計次＋波數；執行依訊號日狀態分組：
-// 與條件差距小/突破觀察→訊號日直接買；等待回檔→5 日內回到價格位置區上緣才買，沒等到不算績效）
+// 與條件差距小/突破試算上緣→訊號日訊號日持有；價格略高於試算區間→5 日內回到價格位置區上緣才買，沒等到不算績效）
 // 獨立重算（b29 式逐日 slice+trim+analyze，與 production 的 analyzeWindow 不同實作，互為對照）
 function historyRef(stock, opts = {}) {
   const o = Object.assign({ minTech: 65, minEntry: 45, minAvgAmountM: 10, horizons: [5, 10, 20], periodMode: '自動判斷', costRate: 0.004, slippage: 0.001, waitDays: 5 }, opts);
@@ -77,7 +77,7 @@ function historyRef(stock, opts = {}) {
       res.days++; res.signalDays.push(b.dates[end]);
       if (!prevOk) { res.waves++; refWave = { days: 0, direct: 0, waitFilled: 0, unfilled: 0, fills: [], firstSigIdx: -1 }; refWaves.push(refWave); }
       refWave.days++; if (refWave.firstSigIdx < 0) refWave.firstSigIdx = end;
-      if (a.status === '等待回檔') {
+      if (a.status === '價格略高於試算區間') {
         res.waitSignalDays++; res.waitDates.push(b.dates[end]);
         let buy = -1; for (let j = end + 1; j <= Math.min(end + o.waitDays, n - 1); j++) if (b.close[j] <= a.strat.entryHigh) { buy = j; break; }
         if (buy >= 0) { res.waitFilled++; res.filledDates.push(b.dates[buy]); refWave.waitFilled++; refWave.fills.push({ idx: buy, sigIdx: end, group: 'wait' }); const ba = analyzeAt(buy); rec(W, buy, (ba && ba.strat) || a.strat); }
@@ -180,7 +180,7 @@ ok(medianEvenSeen, 'median even-count case exercised in ref comparisons (two-mid
   ok(empty.close.length === 0 && empty.amount === null, 'aggregateBars empty input tolerated');
 }
 
-// (c) 等回檔組語意釘版：9005 穩健的每個等待回檔訊號日，成交日＝其後 5 日內第一個收盤 ≤ 訊號日 entryHigh
+// (c) 回到區間組語意釘版：9005 穩健的每個價格略高於試算區間的訊號日，成交日＝其後 5 日內第一個收盤 ≤ 訊號日 entryHigh
 {
   const s = stocks[4], b = s.bars, n = b.close.length;
   const expBuys = [];
@@ -190,7 +190,7 @@ ok(medianEvenSeen, 'median even-count case exercised in ref comparisons (two-mid
     let a = null; try { a = core.analyze({ code: s.code, name: s.name, market: s.market, bars: sub }, '自動判斷'); } catch (e) { }
     const priceOk = !!a && a.strat.stop > 0 && a.strat.stop < a.strat.entryLow && a.strat.entryLow < a.strat.target1;
     const okDay = !!a && a.techScore >= 65 && a.entryScore >= 45 && a.avgAmount20M != null && a.avgAmount20M >= 10 && a.status !== '條件失效' && a.status !== '價格偏離均線' && a.strat.rr >= 1.5 && priceOk;
-    if (okDay && a.status === '等待回檔') {
+    if (okDay && a.status === '價格略高於試算區間') {
       waitSeen++;
       let buy = -1; for (let j = end + 1; j <= Math.min(end + 5, n - 1); j++) if (b.close[j] <= a.strat.entryHigh) { buy = j; break; }
       if (buy >= 0) expBuys.push(b.dates[buy]);
@@ -226,7 +226,7 @@ ok(medianEvenSeen, 'median even-count case exercised in ref comparisons (two-mid
   ok([20, 60, 120].every(k => hz.direct[k] && typeof hz.direct[k].count === 'number' && hz.wait[k] && typeof hz.wait[k].avgRet === 'number'), 'history horizons keys follow opts in both groups');
 }
 
-// filterBars：移除 close<=0 的無成交佔位列，各陣列同步過濾
+// filterBars：移除 close<=0 的無計入佔位列，各陣列同步過濾
 ok(typeof core.filterBars === 'function', 'filterBars exported');
 {
   const fb = core.filterBars({
@@ -272,7 +272,7 @@ function zeroOut(b, idxs) { for (const i of idxs) { b.open[i] = 0; b.high[i] = 0
   ok(va.vlag === (va.strat.target1 > va.close * 1.5), 'analyze vlag matches target1 > close*1.5');
 }
 
-// 觀察名單 reason 依卡關原因分流：價格偏離均線 → 先等回檔；價格位置分不足 → 未達門檻；兩者文字不同且非舊模板
+// 觀察名單 reason 依卡關原因分流：價格偏離均線 → 價格偏離試算區間較遠；價格位置分不足 → 未達門檻；兩者文字不同且非舊模板
 function spikeStock() {
   const n = 200, end = new Date('2026-11-12T00:00:00Z'), dates = [], closes = [];
   for (let i = n - 1; i >= 0; i--) { const d = new Date(end); d.setUTCDate(d.getUTCDate() - i); dates.push(d.toISOString().slice(0, 10)); }
@@ -288,7 +288,7 @@ function spikeStock() {
   ok(sa.techScore >= 65, 'spike stock tech score is high');
   const wRes = core.scan([spikeStock()], { topN: 10, minTech: 0, minAvgAmountM: 0, minEntry: 0, includeETF: false });
   ok(wRes.watch.length === 1 && wRes.candidates.length === 0, 'spike stock lands in watch only');
-  ok(wRes.watch[0].reason.includes('先等回檔'), 'watch reason for 價格偏離均線 mentions 先等回檔');
+  ok(wRes.watch[0].reason.includes('價格偏離試算區間較遠'), 'watch reason for 價格偏離均線 mentions 價格偏離試算區間較遠');
   ok(!wRes.watch[0].reason.includes('技術強勢'), 'watch reason is not the old template');
   const wRes2 = core.scan([spikeStock()], { topN: 10, minTech: 0, minAvgAmountM: 0, minEntry: 99, includeETF: false });
   ok(wRes2.watch.length === 1 && wRes2.watch[0].reason.includes('未達 99'), 'watch reason for low entryScore mentions threshold');

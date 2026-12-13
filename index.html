@@ -16,13 +16,14 @@
     <div class="subtitle">盤後資料 • 使用者自訂條件篩選 • 公開資訊整理 • 非即時行情</div>
   </div>
   <div class="status-row">
-    <span id="dataStatus">正式／匯入資料｜0 檔｜最新資料：—</span>
+    <span id="dataStatus">資料載入中…</span>
     <span id="staleWarn" class="warn hidden">⚠ 行情可能過期（最新日期距今達 5 天）</span>
   </div>
-  <div class="summary-row" id="scanSummary"><span id="sumLine">已篩選 0 檔｜符合條件 0 檔｜接近條件 0 檔</span><div id="sumComp" class="sum-comp hidden"></div></div>
+  <div class="summary-row" id="scanSummary"><span id="sumLine">資料載入中，尚未篩選</span><div id="sumComp" class="sum-comp hidden"></div></div>
 </header>
 
 <!-- 篩選控制台：風格＋掃描＋進度同一組，手機版置頂固定，流程連貫 -->
+<div class="steps-bar">① 選範例條件組或查個股　② 看符合程度　③ 用風險試算估區間</div>
 <div class="run-box panel action-bar">
   <div class="preset-bar">
     <div class="btn-row preset-btns" id="presetRow">
@@ -32,6 +33,7 @@
       <button class="btn small preset" data-preset="all">全部</button>
     </div>
     <p class="hint" id="presetHint"></p>
+    <p class="hint guide-line" id="guideLine">範例條件組 B 的條件已預填在下方欄位（可修改），按「執行篩選」查看符合條件的股票。</p>
   </div>
   <div class="scan-row">
     <button id="btnScan" class="btn primary big">▶ 執行篩選</button>
@@ -43,7 +45,7 @@
     <button id="btnScanCompact" class="btn primary small">↻ 重新執行篩選</button>
   </div>
   <div class="progress"><div id="progBar"></div></div>
-  <div id="progMsg" class="prog-msg">就緒</div>
+  <div id="progMsg" class="prog-msg">載入中…</div>
 </div>
 
 <main class="layout">
@@ -107,7 +109,7 @@
         <button id="btnTestGemini" class="btn">測試 API／檢查模型</button>
         <label>單檔新聞數（1～30）<input type="number" id="inpNewsCount" min="1" max="30" value="10"></label>
         <p class="hint">申請 API Key：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>（有免費額度可用）。Key 只儲存在本機瀏覽器，不會上傳到本站伺服器。</p>
-        <p class="hint">沒有 API Key 也能使用下載、計分、策略、走勢圖、新聞查詢與 Excel 匯出。</p>
+        <p class="hint">沒有 API Key 也能使用下載、計分、價格位置試算、走勢圖、新聞查詢與 Excel 匯出。</p>
       </div>
     </details>
 
@@ -135,19 +137,20 @@
       <table id="resultTable">
         <thead><tr>
           <th>排行</th><th>代號</th><th>名稱</th><th>市場</th><th>最新日期</th><th>收盤</th>
-          <th>當日漲跌</th><th>漲跌幅</th><th>技術條件分</th><th>條件符合度</th><th>與試算區間差距%</th>
+          <th>當日漲跌</th><th>漲跌幅</th><th>技術條件分<button type="button" class="info-btn" data-explain title="技術條件分／條件符合度計算說明">ⓘ</button></th><th>條件符合度<button type="button" class="info-btn" data-explain title="技術條件分／條件符合度計算說明">ⓘ</button></th><th>與試算區間差距%</th>
           <th>狀態</th><th>週期</th><th>條件狀態</th><th>試算區間（範例）</th><th>試算下限</th><th>試算上緣1 / 2</th>
           <th>試算比例</th><th>符合／接近原因</th>
         </tr></thead>
-        <tbody id="resultBody"></tbody>
+        <tbody id="resultBody"><tr class="skeleton-row"><td colspan="19" class="skeleton">資料載入中…下載完成後按「執行篩選」查看結果</td></tr></tbody>
       </table>
     </div>
 
     <div class="toolbar query-bar">
       <input type="text" id="inpQuery" placeholder="個股查詢：輸入代號（如 2330、0050）或名稱">
       <button id="btnClearQuery" class="btn small" title="清除查詢內容">✕</button>
-      <button id="btnQuery" class="btn accent">查詢個股＋技術條件＋新聞</button>
+      <button id="btnQuery" class="btn accent">查詢個股＋技術條件</button>
     </div>
+    <div id="queryError" class="query-error hidden" role="alert"></div>
 
     <nav class="tabs" id="detailTabs">
       <button data-tab="tabStrategy" class="active">技術條件</button>
@@ -167,16 +170,16 @@
       <div id="strategyCard" class="card selectable">請先選擇有歷史行情的股票</div>
       <div class="card" id="riskCalc">
         <h3>風險試算（自訂參數）</h3>
-        <p class="hint">以下價位由你輸入的參數計算（預填為範例值，可修改）；試算結果不是價格建議。</p>
-        <label>假設持有起點價（範例值）<input type="number" id="inpRiskEntry" step="0.01"></label>
-        <label>下限幅度 %（範例值）<input type="number" id="inpRiskDown" step="0.1" value="5"></label>
-        <label>上緣幅度 %（範例值）<input type="number" id="inpRiskUp" step="0.1" value="10"></label>
+        <p class="hint">以下價位由你輸入的參數計算；起點價已帶入選取股票的現價（可修改），幅度為範例值。試算結果不是價格建議。</p>
+        <label>假設持有起點價（元，已帶入現價，可修改）<input type="number" id="inpRiskEntry" step="0.01"></label>
+        <label>下限幅度（%，範例值）<input type="number" id="inpRiskDown" step="0.1" value="5"></label>
+        <label>上緣幅度（%，範例值）<input type="number" id="inpRiskUp" step="0.1" value="10"></label>
         <button id="btnRiskCalc" class="btn small">計算試算價位</button>
         <div id="riskCalcOut" class="hint"></div>
       </div>
     </section>
     <section id="tabKline" class="tab-page">
-      <div id="klineNote" class="kl-note" style="display:none">過去沒有這個風格的條件成立訊號</div>
+      <div id="klineNote" class="kl-note" style="display:none">過去沒有符合這套條件的訊號</div>
       <div class="kl-bar">
         <div class="kl-chips" id="klineRange">
           <button type="button" data-range="3">3個月</button><button type="button" data-range="6">6個月</button><button type="button" data-range="12" class="active">1年</button><button type="button" data-range="36">3年</button><button type="button" data-range="60">5年</button><button type="button" data-range="0">全部</button>
@@ -185,7 +188,8 @@
           <button type="button" data-unit="D" class="active">日K</button><button type="button" data-unit="W">週K</button><button type="button" data-unit="M">月K</button>
         </div>
       </div>
-      <div class="kl-legend">標記＝每一波的試算區間 <span class="kl-dot win"></span>綠：抱滿 <span id="klineLegendH">20</span> 天賺錢 <span class="kl-dot loss"></span>紅：賠錢 <span class="kl-dot none"></span>空心灰：等回檔未成交</div>
+      <div class="color-legend">圖例：<span class="up">紅＝上漲</span>、<span class="down">綠＝下跌</span>（台股慣例）；試算下限為紅色虛線、試算上緣為綠色虛線；歷史標記 ▲＝報酬為正、▼＝報酬為負，不只靠顏色辨識。</div>
+      <div class="kl-legend">標記＝每一波的統計結果 <span class="kl-dot win"></span>▲ 綠：持有滿 <span id="klineLegendH">20</span> 天報酬為正 <span class="kl-dot loss"></span>▼ 紅：報酬為負 <span class="kl-dot none"></span>空心灰：未回到區間（未計入）</div>
       <canvas id="klineChart" height="330"></canvas>
       <div id="klineInfo" class="card kl-info">點圖上的標記看那一波的條件明細；點其他位置看那根 K 線的開高低收。</div>
     </section>
@@ -203,7 +207,7 @@
     </section>
     <section id="tabHistory" class="tab-page">
       <button id="btnHistory" class="btn">看過去出現這種訊號時，後來漲還是跌</button>
-      <div id="historyResult" class="card">還沒算過。按上面的按鈕，看這檔以前出現強勢訊號時，後來通常漲還是跌。</div>
+      <div id="historyResult" class="card">還沒算過。按上面的按鈕，看這檔以前出現條件成立訊號時，後來通常漲還是跌。</div>
       <div id="revHistResult" class="card rev-hist hidden"></div>
     </section>
     <section id="tabLog" class="tab-page"><div id="logBox" class="card log"></div></section>
@@ -222,9 +226,11 @@
 </dialog>
 
 <dialog id="explainDialog">
-  <h3>技術分（滿分 100，13 項訊號成立才加分）</h3>
+  <h3>技術條件分（滿分 100）</h3>
+  <p>13 項技術條件符合的程度，分數越高代表符合的項目越多、加權越高。它是條件計數，不是漲跌預測。</p>
   <div id="explainBody"></div>
   <h3>條件符合度（0～100）</h3>
+  <p>目前價格與試算區間（範例）的距離、技術條件分、成交量與波動等因素的綜合符合程度，分數越高代表與這組條件越接近。</p>
   <p>基礎 45 分 − 距離扣分（距試算上緣每 1% 扣 2.2，上限 45）＋ 技術加分（上限 20）＋ 成交量加分（上限 15）＋ 風報加分（上限 15）− ATR 波動扣分（上限 15）。狀態為「條件失效」時直接 0 分。</p>
   <p>100 分是規則式技術評分，不代表 100% 上漲機率。</p>
   <button class="btn" onclick="document.getElementById('explainDialog').close()">關閉</button>

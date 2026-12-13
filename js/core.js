@@ -22,7 +22,7 @@
     for (let i = p; i < v.length; i++) { prev = v[i] * k + prev * (1 - k); out[i] = prev; }
     return out;
   }
-  // 移除價格全 0 的無成交佔位列（close<=0）：避免污染 low60→支撐→試算下限/試算上緣計算。
+  // 移除價格全 0 的無計入佔位列（close<=0）：避免污染 low60→支撐→試算下限/試算上緣計算。
   // 各陣列同步過濾；amount 可能不存在需防呆；無零列時直接回傳原物件。
   function filterBars(b) {
     if (!b || !b.close || !b.close.some(c => !(c > 0))) return b;
@@ -157,7 +157,7 @@
     ['布林偏多', 6, ind => last(ind.bars.close) > last(ind.ma20) && last(ind.bars.close) <= last(ind.bollUpper) * 1.02],
     ['成交量放大', 10, ind => ind.volRatio != null && ind.volRatio >= 1.5],
     ['OBV偏多', 6, ind => last(ind.obv) > Math.max(...ind.obv.slice(-21, -1))],
-    ['ADX強勢', 6, ind => last(ind.adx) >= 25 && last(ind.plusDi) > last(ind.minusDi)],
+    ['ADX趨勢強度', 6, ind => last(ind.adx) >= 25 && last(ind.plusDi) > last(ind.minusDi)],
     ['突破前高', 10, ind => ind.prev20High != null && last(ind.bars.close) > ind.prev20High],
     ['Supertrend翻多', 8, ind => last(ind.stBull) === true],
     ['一目均衡表偏多', 6, ind => {
@@ -181,11 +181,11 @@
     if (close == null || atr == null || atr <= 0) return null;
     let period = periodMode && periodMode !== '自動判斷' ? periodMode : null;
     if (!period) period = (close > last(ind.ma60) && last(ind.ma20) > last(ind.ma60) && techScore >= 65) ? '中線' : '短線'; // #103
-    const holding = period === '短線' ? '3～15 個交易日' : period === '長線' ? '1～6 個月（技術趨勢觀察）' : '3～8 週'; // #104-107
+    const holding = period === '短線' ? '3～15 個交易日' : period === '長線' ? '1～6 個月' : '3～8 週'; // #104-107
     const baseMa = period === '長線' ? last(ind.ma60) : last(ind.ma20);
     if (baseMa == null) return null;
     const isBreakout = ind.prev20High != null && close > ind.prev20High && ind.volRatio != null && ind.volRatio >= 1.2; // #109
-    const type = isBreakout ? '突破價格位置' : '回檔價格位置'; // #108
+    const type = isBreakout ? '突破價格位置' : '一般價格位置'; // #108
     let entryLow = Math.min(close - 0.45 * atr, baseMa + 0.25 * atr);   // #110
     let entryHigh = Math.min(close, baseMa + 0.65 * atr);               // #111
     if (entryLow >= entryHigh) entryLow = entryHigh - tickSize(entryHigh);
@@ -205,9 +205,9 @@
     let status;
     if (close < entryLow - 0.5 * atr) status = '條件失效';
     else if (close >= entryLow && close <= entryHigh) status = '與條件差距小';
-    else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '突破觀察';
+    else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '突破試算上緣';
     else if (close > entryHigh + 0.8 * atr) status = '價格偏離均線';
-    else status = '等待回檔';
+    else status = '價格略高於試算區間';
     // 條件符合度 (#124-132)
     const parts = {
       base: 45,
@@ -223,8 +223,8 @@
       period, holding, type, baseMa, entryLow: roundTick(entryLow), entryHigh: roundTick(entryHigh),
       entryMid, stop, target1, target2, rr, distPct, status, entryScore, parts, support,
       basis: `基準均線 ${period === '長線' ? 'MA60' : 'MA20'}=${baseMa.toFixed(2)}｜ATR14=${atr.toFixed(2)}｜支撐參考=${support.toFixed(2)}`,
-      trigger: `股價進入試算區間（範例） ${roundTick(entryLow).toFixed(2)}～${roundTick(entryHigh).toFixed(2)}，且量價未轉弱`,
-      invalid: `跌破試算下限 ${stop.toFixed(2)}、篩選條件失效或重大基本面利空時須重新評估`,
+      trigger: `試算區間（範例）為 ${roundTick(entryLow).toFixed(2)}～${roundTick(entryHigh).toFixed(2)}，由基準均線與 ATR 推導`,
+      invalid: `收盤低於試算下限 ${stop.toFixed(2)}，或篩選條件不再成立`,
     };
   }
 
@@ -300,9 +300,9 @@
         let why;
         if (a.entryScore < o.minEntry) why = `條件符合度 ${a.entryScore} 未達 ${o.minEntry}`;
         else if (a.strat.rr < 1.5) why = `試算上緣空間不足（風報比 1:${a.strat.rr.toFixed(2)} 未達 1.5）`;
-        else if (a.status === '價格偏離均線') why = '漲多離價格位置區太遠，先等回檔';
+        else if (a.status === '價格偏離均線') why = '價格偏離試算區間較遠';
         else if (a.status === '條件失效') why = '篩選條件已失效';
-        else why = `狀態「${a.status}」，等試算區間（範例）到位`;
+        else why = `狀態「${a.status}」，現價不在試算區間（範例）內`;
         a.reason = '技術 ' + a.techScore + ' 分，' + why;
         watch.push(a); stats.entryFail++;
       }
@@ -329,11 +329,11 @@
   // strat.rr ≥ 1.5、priceOk（stop < entryLow < target1）且 stop > 0。門檻由呼叫端傳入。
   // 計次採逐日：每個訊號日都列入（days＝訊號日總數）；連續訊號日合併為一「波」（waves）。
   // 執行依訊號日狀態分組，照工具當天給使用者的建議模擬持有起點：
-  //   直接買組（狀態「與條件差距小」或「突破觀察」）：訊號日收盤持有起點、抱滿天數；
+  //   訊號日持有組（狀態「與條件差距小」或「突破試算上緣」）：訊號日收盤持有起點、持有滿天數；
   //     試算上緣/試算下限觸及以訊號日策略價位、持有期間 high/low 判定。
-  //   等回檔組（狀態「等待回檔」）：訊號日不買，往後 waitDays（預設 5）個交易日內，
-  //     第一個收盤 ≤ 訊號日價格位置區上緣（entryHigh）的日子以該日收盤持有起點；沒等到＝未成交
-  //     （計入成交率分母，不列入績效）。持有起點後抱滿天數與試算上緣/試算下限觸及一律以實際持有起點日
+  //   回到區間組（狀態「價格略高於試算區間」）：訊號日不計入，往後 waitDays（預設 5）個交易日內，
+  //     第一個收盤 ≤ 訊號日價格位置區上緣（entryHigh）的日子以該日收盤持有起點；沒等到＝未計入
+  //     （計入計入率分母，不列入績效）。持有起點後持有滿天數與試算上緣/試算下限觸及一律以實際持有起點日
   //     起算，價位用持有起點日的策略（當天 analyze；analyze 失敗時退回訊號日策略價位）。
   // 報酬一律扣 costRate+slippage（預設共 0.5%）。horizons 由呼叫端依週期傳入
   // （短線 [5,10,20]、中線 [10,20,40]、長線 [20,60,120]）。
@@ -357,7 +357,7 @@
     if (c[i] > ind.ma20[i] && c[i] <= ind.bollUpper[i] * 1.02) s += 6;             // 布林偏多
     if (volRatioAt != null && volRatioAt >= 1.5) s += 10;                          // 成交量放大
     { let m = -Infinity; for (let j = i - 20; j < i; j++) if (ind.obv[j] > m) m = ind.obv[j]; if (ind.obv[i] > m) s += 6; } // OBV偏多
-    if (ind.adx[i] >= 25 && ind.plusDi[i] > ind.minusDi[i]) s += 6;                // ADX強勢
+    if (ind.adx[i] >= 25 && ind.plusDi[i] > ind.minusDi[i]) s += 6;                // ADX趨勢強度
     if (prevHighAt != null && c[i] > prevHighAt) s += 10;                          // 突破前高
     if (ind.stBull[i] === true) s += 8;                                            // Supertrend翻多
     { const a = ind.senkouA[i - 26], bb = ind.senkouB[i - 26];                     // 一目均衡表偏多
@@ -391,9 +391,9 @@
     let status;
     if (close < entryLow - 0.5 * atr) status = '條件失效';
     else if (close >= entryLow && close <= entryHigh) status = '與條件差距小';
-    else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '突破觀察';
+    else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '突破試算上緣';
     else if (close > entryHigh + 0.8 * atr) status = '價格偏離均線';
-    else status = '等待回檔';
+    else status = '價格略高於試算區間';
     const parts = {
       base: 45,
       distPenalty: -Math.min(45, distPct * 2.2),
@@ -568,7 +568,7 @@
     if (n < 126) return out;
     const sums = { direct: {}, wait: {} }, ups = { direct: {}, wait: {} }, th = { direct: {}, wait: {} }, th2 = { direct: {}, wait: {} }, sh = { direct: {}, wait: {} };
     const retsArr = { direct: {}, wait: {} };
-    let waitDaysSum = 0; // 附加統計：等回檔組已成交訊號的平均等待天數（持有起點日−訊號日），僅顯示用
+    let waitDaysSum = 0; // 附加統計：回到區間組已成交訊號的平均等待天數（持有起點日−訊號日），僅顯示用
     for (const g of ['direct', 'wait']) for (const h of horizons) { sums[g][h] = 0; ups[g][h] = 0; th[g][h] = 0; th2[g][h] = 0; sh[g][h] = 0; retsArr[g][h] = []; }
     const record = (g, entryIdx, strat) => {
       for (const h of horizons) {
@@ -593,7 +593,7 @@
         out.days++; out.signalDays.push(b.dates[end]);
         if (!prevOk) { out.waves++; curWave = newWave(); wavesArr.push(curWave); }
         curWave.days++; if (curWave.firstSigIdx < 0) curWave.firstSigIdx = end;
-        if (a.status === '等待回檔') {
+        if (a.status === '價格略高於試算區間') {
           const w = out.wait;
           w.signalDays++; w.dates.push(b.dates[end]);
           let buy = -1;
@@ -604,7 +604,7 @@
             const ba = analyzeWindow(b, buy, o.periodMode);
             record('wait', buy, (ba && ba.strat) || a.strat);
           } else curWave.unfilled++;
-        } else { // 與條件差距小 / 突破觀察 → 直接買
+        } else { // 與條件差距小 / 突破試算上緣 → 訊號日持有
           out.direct.days++; out.direct.dates.push(b.dates[end]);
           curWave.direct++; curWave.fills.push({ idx: end, sigIdx: end, group: 'direct' });
           record('direct', end, a.strat);
@@ -624,7 +624,7 @@
     out.wait.fillRate = out.wait.signalDays ? out.wait.filled / out.wait.signalDays * 100 : 0;
     out.wait.avgWaitDays = out.wait.filled ? waitDaysSum / out.wait.filled : 0;
     // entries：每波一筆代表紀錄供 K 線標記——波內第一個已成交價格位置（以實際價格位置日先後計，
-    // 同日取訊號日較早者）；整波無成交時以第一個訊號日為未成交代表。
+    // 同日取訊號日較早者）；整波無計入時以第一個訊號日為未計入代表。
     const entryRets = idx => { const r = {}; for (const h of horizons) r[h] = idx + h < n ? ((b.close[idx + h] / b.close[idx] - 1) - o.costRate - o.slippage) * 100 : null; return r; };
     out.entries = wavesArr.map((w, wi) => {
       const base = { wave: wi + 1, days: w.days, direct: w.direct, waitFilled: w.waitFilled, unfilled: w.unfilled };

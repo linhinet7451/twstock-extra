@@ -1,7 +1,7 @@
 /* 台股 AI 智慧選股工作台 V2.0 網頁版 — 深色金融工作台，手機優先 */
 :root{
   --bg:#0d1728; --panel:#101f33; --panel2:#102036; --chart:#10223b;
-  --line:#2a4a73; --text:#eaf2ff; --muted:#9db8d8;
+  --line:#2a4a73; --text:#eaf2ff; --muted:#b9cfee;
   --primary:#2877ce; --up:#ff5252; --down:#35c759; --good:#2dd4bf; --warn:#ffd54f; --stop:#ff8a80;
 }
 *{box-sizing:border-box}
@@ -40,7 +40,7 @@ label{display:flex;flex-direction:column;gap:4px;font-size:13.5px;color:var(--mu
 label.check{flex-direction:row;align-items:center;gap:6px;color:var(--text);min-height:40px}
 input,select{background:#0b1626;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px;font-size:15px;width:100%}
 input[type=checkbox]{width:auto}
-label.check input[type=checkbox]{width:19px;height:19px;flex:0 0 auto;margin:0}
+label.check input[type=checkbox]{width:23px;height:23px;flex:0 0 auto;margin:0}
 .btn{background:#1b3357;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 12px;font-size:14.5px;cursor:pointer;text-align:center}
 .btn:hover{background:#24497c}
 .btn.primary{background:var(--primary);font-weight:700}
@@ -61,13 +61,13 @@ label.check input[type=checkbox]{width:19px;height:19px;flex:0 0 auto;margin:0}
 .scan-row .btn.big{flex:1;width:auto}
 .scan-row .btn.danger{flex:0 0 140px}
 .badge{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12.5px;border:1px solid var(--line);white-space:nowrap}
-/* 狀態固定色票：接近進場＝藍綠、等待回檔＝黃、突破觀察＝紫、暫不追價＝灰、條件失效＝紅 */
+/* 狀態固定色票：與條件差距小＝藍綠、價格略高於試算區間＝黃、突破試算上緣＝紫、價格偏離均線＝灰、條件失效＝紅 */
 .badge.b-ok{background:#0b3d38;color:#2dd4bf;border-color:#147d70}
 .badge.b-wait{background:#57451a;color:#ffd54f;border-color:#8a6d2f}
 .badge.b-info{background:#3a2358;color:#cfa9ff;border-color:#6d4aa0}
 .badge.b-mut{background:#22344d;color:var(--muted)}
 .badge.b-bad{background:#5b1f1f;color:#ff8a80;border-color:#8c3232}
-/* 營收標籤用深橘，與「等待回檔」的黃拉開色相 */
+/* 營收標籤用深橘，與「價格略高於試算區間」的黃拉開色相 */
 .badge.b-rev{background:#ea580c;color:#fff;border-color:#ea580c;font-weight:700}
 .kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin:8px 0 10px}
 .kv-grid>div{display:flex;flex-direction:column;gap:1px}
@@ -284,3 +284,17 @@ dialog td,dialog th{white-space:normal;text-align:left}
 .kl-dot.win{background:#35c759}
 .kl-dot.loss{background:#ff5252}
 .kl-dot.none{background:transparent;border:1.6px solid #9db8d8}
+
+.query-error{color:#ff8a80;font-size:13.5px;margin-top:6px;line-height:1.5}
+.color-legend{color:var(--muted);font-size:12.5px;line-height:1.6;margin:0 0 6px}
+.skeleton{color:var(--muted);padding:18px 8px;font-size:14px}
+
+.steps-bar{margin:10px 12px 0;padding:8px 12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;font-size:13.5px;color:var(--text);line-height:1.6}
+.guide-line{color:var(--text)}
+#consentDialog input[type=checkbox]{width:23px;height:23px;vertical-align:-5px;margin-right:6px}
+@media (max-width:900px){
+  td.basisrow{display:none} /* 簡單模式：依據句收進展開詳細（桌面版仍在名稱欄下方） */
+  tr.open td.basisrow{display:block}
+  td.lvrow{display:none}
+  tr.open td.lvrow{display:block}
+}
