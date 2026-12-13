@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1728">
-<title>台股 AI 股票篩選與研究工具 V2.0｜網頁版</title>
+<title>台股條件篩選與研究工具 V2.0｜網頁版</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="css/style.css">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
@@ -12,7 +12,8 @@
 <body>
 <header class="topbar">
   <div class="title-row">
-    <h1>台股 AI 股票篩選與研究工具 <span class="ver">V2.0 網頁版</span></h1>
+    <h1>台股條件篩選與研究工具 <span class="ver">V2.0 網頁版</span></h1>
+    <div class="subtitle" id="marketLine">從全市場股票中篩出符合你條件的名單，不提供買賣建議</div>
     <div class="subtitle">盤後資料 • 使用者自訂條件篩選 • 公開資訊整理 • 非即時行情</div>
   </div>
   <div class="status-row">
@@ -27,13 +28,13 @@
 <div class="run-box panel action-bar">
   <div class="preset-bar">
     <div class="btn-row preset-btns" id="presetRow">
-      <button class="btn small preset" data-preset="strict">範例條件組 A（嚴格）</button>
-      <button class="btn small preset" data-preset="steady">範例條件組 B（標準）</button>
-      <button class="btn small preset" data-preset="active">範例條件組 C（寬鬆）</button>
+      <button class="btn small preset" data-preset="strict">範例條件組 A（門檻高）</button>
+      <button class="btn small preset" data-preset="steady">範例條件組 B（門檻中）</button>
+      <button class="btn small preset" data-preset="active">範例條件組 C（門檻低）</button>
       <button class="btn small preset" data-preset="all">全部</button>
     </div>
     <p class="hint" id="presetHint"></p>
-    <p class="hint guide-line" id="guideLine">範例條件組 B 的條件已預填在下方欄位（可修改），按「執行篩選」查看符合條件的股票。</p>
+    <p class="hint guide-line" id="guideLine">範例條件組 B（門檻中）的條件已預填在下方欄位（可修改），按「執行篩選」查看符合條件的股票。</p>
   </div>
   <div class="scan-row">
     <button id="btnScan" class="btn primary big">▶ 執行篩選</button>
@@ -45,7 +46,19 @@
     <button id="btnScanCompact" class="btn primary small">↻ 重新執行篩選</button>
   </div>
   <div class="progress"><div id="progBar"></div></div>
-  <div id="progMsg" class="prog-msg">載入中…</div>
+  <div id="progMsg" class="prog-msg">資料下載中…</div>
+  <div id="loadFallback" class="load-fallback hidden">
+    <span>資料下載失敗，可能是網路不穩。你可以：</span>
+    <button id="btnRetryData" class="btn small primary">重新下載資料</button>
+    <button id="btnDemo2" class="btn small">先看示範資料</button>
+    <label class="btn small file-label">匯入 CSV<input type="file" id="fileCsv2" accept=".csv,text/csv" hidden></label>
+  </div>
+  <nav class="anchor-bar" id="anchorBar">
+    <button type="button" data-anchor="list">名單</button>
+    <button type="button" data-anchor="query">查詢</button>
+    <button type="button" data-anchor="detail">明細</button>
+    <button type="button" data-anchor="risk">試算</button>
+  </nav>
 </div>
 
 <main class="layout">
@@ -53,7 +66,7 @@
   <aside class="panel left">
     <details open class="block b-data"><summary>① 資料取得</summary>
       <div class="block-body">
-        <p class="hint" id="backendStatus">後端資料：尚未載入（開站會自動載入後端排程更新的資料包）</p>
+        <p class="hint" id="backendStatus">資料：尚未載入（開站會自動下載盤後更新的資料）</p>
         <button id="btnReloadData" class="btn accent">更新最新資料</button>
         <details class="more-tools"><summary>更多工具</summary>
           <div class="mt-body">
@@ -77,18 +90,18 @@
 
     <details class="block b-set"><summary id="settingsSummary">② 篩選條件設定</summary>
       <div class="block-body">
-        <p class="hint">上方範例條件組按鈕只會把條件填入這裡（可自行修改）；按「執行篩選」才產生名單。名單是你的條件篩選結果，不是任何人的選股建議。</p>
+        <p class="hint">白話說明：<b>技術條件分</b>＝13 項技術條件符合的程度，分數越高符合越多項；<b>條件符合度</b>＝目前價格與試算區間距離等因素綜合後，接近你設定條件的程度。兩者都是條件計數，不是漲跌預測。</p>
         <label>顯示最多幾檔（1～9999）<input type="number" id="inpTopN" min="1" max="9999" value="10"></label>
         <label>最低技術條件分（你的條件，0～100）<input type="number" id="inpMinTech" min="0" max="100" value="65"></label>
         <label>近20日均成交額（百萬元，0～2000）<input type="number" id="inpMinAmount" min="0" max="2000" value="10"></label>
         <label>計算週期
-          <select id="selPeriod"><option>自動判斷</option><option>短線</option><option>中線</option><option>中長線</option><option>長線</option></select></label>
+          <select id="selPeriod"><option>自動判斷</option><option value="短線">統計持有 3～15 個交易日</option><option value="中線">統計持有 3～8 週</option><option value="中長線">統計持有 3～8 週（中長）</option><option value="長線">統計持有 1～6 個月</option></select></label>
         <label>排序模式
           <select id="selSort"><option>綜合模式</option><option>技術條件優先</option><option>條件符合度優先</option></select></label>
         <label>最低條件符合度（你的條件，0～100）<input type="number" id="inpMinEntry" min="0" max="100" value="45"></label>
         <label class="check"><input type="checkbox" id="chkEtf"> 納入 ETF</label>
         <p class="hint rev-set-h">我的條件組</p>
-        <label>條件組名稱<input type="text" id="inpCondName" placeholder="例如：我的嚴格組"></label>
+        <label>條件組名稱<input type="text" id="inpCondName" placeholder="例如：我的條件組"></label>
         <div class="btn-row"><button id="btnCondSave" class="btn small">儲存目前條件</button></div>
         <label>已儲存的條件組<select id="selMyCond"><option value="">（尚無）</option></select></label>
         <div class="btn-row"><button id="btnCondApply" class="btn small">填入所選條件</button><button id="btnCondDelete" class="btn small">刪除所選</button></div>
@@ -96,19 +109,19 @@
         <label>事件分層（事件後幾日內算前段，1～19 日，範例 10）<input type="number" id="inpRevTier" min="1" max="19" step="1" value="10"></label>
         <label>年增門檻 %（你的條件，範例 20）<input type="number" id="inpRevYoy" min="0" max="200" step="1" value="20"></label>
         <label>事件窗交易日（你的條件，範例 20，上限 20）<input type="number" id="inpRevWindow" min="1" max="20" step="1" value="20"></label>
-        <p class="hint">分層日之後到事件窗內的事件列在「營收事件（後段）」。歷史統計（年增 &gt;20%、20 日窗）：勝率 49.5% 對全市場基準 45.1%（2017–2022，近年轉薄）；過去績效不代表未來。</p>
+        <p class="hint">分層日之後到事件窗內的事件列在「營收事件（後段）」。歷史統計（年增 &gt;20%、20 日窗）：2017–2022 發現期正報酬率 49.5% 對全市場基準 45.1%；近一年站內資料（2025-12-11～2026-12-11，7,540 次事件）正報酬率 41.1%、平均報酬 +0.44%、中位數 −2.00%，同期間全市場基準正報酬率 40.0%（歷史表現分頁會即時重算）。過去績效不代表未來。</p>
         <button id="btnExplain" class="btn">查看技術條件分／條件符合度計算說明</button>
       </div>
     </details>
 
-    <details class="block b-gem"><summary>③ Gemini 設定（選用）</summary>
+    <details class="block b-gem"><summary>③ 進階設定：Gemini（選用，公開資訊摘要）</summary>
       <div class="block-body">
-        <label>Gemini API Key（只供本次使用，不保存）
+        <label>Gemini API Key（只儲存在本機瀏覽器，不上傳伺服器）
           <input type="password" id="inpApiKey" autocomplete="off" placeholder="AIza..."></label>
         <label>模型名稱<input type="text" id="inpModel" value="gemini-2.5-flash"></label>
         <button id="btnTestGemini" class="btn">測試 API／檢查模型</button>
         <label>單檔新聞數（1～30）<input type="number" id="inpNewsCount" min="1" max="30" value="10"></label>
-        <p class="hint">申請 API Key：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>（有免費額度可用）。Key 只儲存在本機瀏覽器，不會上傳到本站伺服器。</p>
+        <p class="hint">申請 API Key：<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>（有免費額度可用）。Key 只儲存在本機瀏覽器，不上傳伺服器。</p>
         <p class="hint">沒有 API Key 也能使用下載、計分、價格位置試算、走勢圖、新聞查詢與 Excel 匯出。</p>
       </div>
     </details>
@@ -117,6 +130,12 @@
 
   <!-- 右側結果 -->
   <section class="panel right">
+    <div class="toolbar query-bar">
+      <input type="text" id="inpQuery" placeholder="個股查詢：輸入代號（如 2330、0050）或名稱">
+      <button id="btnClearQuery" class="btn small" title="清除查詢內容">✕</button>
+      <button id="btnQuery" class="btn accent">查詢個股＋技術條件</button>
+    </div>
+    <div id="queryError" class="query-error hidden" role="alert"></div>
     <div class="toolbar">
       <input type="search" id="inpFilter" placeholder="搜尋代號或名稱">
       <select id="selList">
@@ -129,11 +148,12 @@
         <select id="selRevSortAdd" title="加入營收名單排序"></select>
         <button type="button" id="btnRevSortClear" class="rev-sort-clear hidden">清除</button>
       </span>
-      <label class="check"><input type="checkbox" id="chkNear"> 只看與條件差距小</label>
+      <label class="check"><input type="checkbox" id="chkNear"> 只看價格接近試算區間</label>
     </div>
     <div id="revLine" class="rev-line hidden"></div>
     <div id="emptyHint" class="empty hidden"></div>
-    <div class="table-wrap">
+    <div id="pendingBanner" class="pending-banner hidden">條件已填入，尚未執行——下方是舊名單，按「執行篩選」產生新名單。</div>
+    <div class="table-wrap" id="listWrap">
       <table id="resultTable">
         <thead><tr>
           <th>排行</th><th>代號</th><th>名稱</th><th>市場</th><th>最新日期</th><th>收盤</th>
@@ -145,12 +165,6 @@
       </table>
     </div>
 
-    <div class="toolbar query-bar">
-      <input type="text" id="inpQuery" placeholder="個股查詢：輸入代號（如 2330、0050）或名稱">
-      <button id="btnClearQuery" class="btn small" title="清除查詢內容">✕</button>
-      <button id="btnQuery" class="btn accent">查詢個股＋技術條件</button>
-    </div>
-    <div id="queryError" class="query-error hidden" role="alert"></div>
 
     <nav class="tabs" id="detailTabs">
       <button data-tab="tabStrategy" class="active">技術條件</button>
@@ -166,8 +180,8 @@
     </div>
 
     <section id="tabStrategy" class="tab-page active">
-      <canvas id="chart" height="260"></canvas>
       <div id="strategyCard" class="card selectable">請先選擇有歷史行情的股票</div>
+      <canvas id="chart" height="260"></canvas>
       <div class="card" id="riskCalc">
         <h3>風險試算（自訂參數）</h3>
         <p class="hint">以下價位由你輸入的參數計算；起點價已帶入選取股票的現價（可修改），幅度為範例值。試算結果不是價格建議。</p>
@@ -188,8 +202,8 @@
           <button type="button" data-unit="D" class="active">日K</button><button type="button" data-unit="W">週K</button><button type="button" data-unit="M">月K</button>
         </div>
       </div>
-      <div class="color-legend">圖例：<span class="up">紅＝上漲</span>、<span class="down">綠＝下跌</span>（台股慣例）；試算下限為紅色虛線、試算上緣為綠色虛線；歷史標記 ▲＝報酬為正、▼＝報酬為負，不只靠顏色辨識。</div>
-      <div class="kl-legend">標記＝每一波的統計結果 <span class="kl-dot win"></span>▲ 綠：持有滿 <span id="klineLegendH">20</span> 天報酬為正 <span class="kl-dot loss"></span>▼ 紅：報酬為負 <span class="kl-dot none"></span>空心灰：未回到區間（未計入）</div>
+      <div class="color-legend">圖例：K 線<span class="up">紅＝上漲</span>、<span class="down">綠＝下跌</span>（台股慣例）；歷史報酬標記以形狀為主：▲＝報酬為正、▼＝報酬為負、○＝未計入，顏色只是輔助。</div>
+      <div class="kl-legend">標記＝每一波的統計結果（形狀為主、顏色輔助）：▲ 持有滿 <span id="klineLegendH">20</span> 天報酬為正、▼ 報酬為負、○ 未回到區間（未計入）</div>
       <canvas id="klineChart" height="330"></canvas>
       <div id="klineInfo" class="card kl-info">點圖上的標記看那一波的條件明細；點其他位置看那根 K 線的開高低收。</div>
     </section>
@@ -238,6 +252,7 @@
 
 <dialog id="consentDialog">
   <h3>使用前請先確認</h3>
+  <p>這工具幫你從全市場股票中篩出符合你條件的名單，不提供買賣建議。</p>
   <p>本工具是使用者自訂條件的股票篩選與研究工具。畫面上的名單是你設定的條件篩選結果，不構成投資分析意見或推介建議；歷史統計與過去績效不代表未來。投資決策請自行判斷並承擔風險。</p>
   <label class="check"><input type="checkbox" id="chkConsent"> 我已閱讀並同意以上說明與服務條款</label>
   <button class="btn primary" id="btnConsent" disabled>開始使用</button>
