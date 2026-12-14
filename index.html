@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1728">
 <title>台股條件篩選與研究工具 V2.0｜網頁版</title>
-<link rel="manifest" href="manifest.webmanifest?v=20261214-1">
-<link rel="stylesheet" href="css/style.css?v=20261214-1">
+<link rel="manifest" href="manifest.webmanifest?v=20261214-3">
+<link rel="stylesheet" href="css/style.css?v=20261214-3">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
 </head>
 <body data-mtab="list">
@@ -19,6 +19,7 @@
   <div class="status-row">
     <span id="dataStatus">資料載入中…</span>
     <span id="staleWarn" class="warn hidden">⚠ 行情可能過期（最新日期距今達 5 天）</span>
+    <button type="button" id="planBadge" class="plan-badge" title="帳號與方案">免費版</button>
   </div>
   <div class="summary-row hidden" id="scanSummary"><span id="sumLine"></span><div id="sumComp" class="sum-comp hidden"></div></div>
 </header>
@@ -57,6 +58,10 @@
 
 <main class="layout">
   <aside class="panel left" id="settingsPanel" aria-label="設定">
+    <details class="block b-account" open><summary>帳號與方案</summary>
+      <div class="block-body" id="accountBody"></div>
+    </details>
+
     <details class="block b-set" id="condBlock"><summary id="settingsSummary">篩選條件設定</summary>
       <div class="block-body">
         <p class="hint">白話說明：<b>成立項數</b>＝13 項技術條件中實際成立的項數；<b>技術條件分</b>＝13 項依加權計算的分數；<b>條件符合度</b>＝目前價格與試算區間距離等因素綜合後，接近你設定條件的程度。三者都是條件計數，不是漲跌預測。</p>
@@ -178,6 +183,7 @@
     <div id="revLine" class="rev-line hidden"></div>
     <div id="emptyHint" class="empty hidden"></div>
     <div id="pendingBanner" class="pending-banner hidden">條件已填入，尚未執行——下方是舊名單，按「執行篩選」產生新名單。</div>
+    <div id="lockedBanner" class="locked-banner hidden" role="note"></div>
     <div class="table-wrap" id="listWrap">
       <table id="resultTable">
         <thead><tr>
@@ -328,8 +334,28 @@
   <div id="termsBody" class="card selectable"></div>
   <button class="btn" onclick="document.getElementById('termsDialog').close()">關閉</button>
 </dialog>
-<script src="js/core.js?v=20261214-1"></script>
-<script src="js/demo.js?v=20261214-1"></script>
-<script src="js/app.js?v=20261214-1"></script>
+<dialog id="paywallDialog" aria-label="登入與付費版">
+  <h3>登入／付費版</h3>
+  <p id="paywallMsg" class="paywall-msg hidden"></p>
+  <p class="hint">付費版包含：完整名單（免費版顯示排行最後 3 檔）、營收事件名單、歷史統計明細、Excel 匯出、不限組數的我的條件組。名單是同一套條件篩選結果，付費與免費的差別只在顯示範圍與功能，不影響篩選條件本身。</p>
+  <p class="hint">購買後提供 Gmail 開通：下單後把 Gmail 告訴我們，開通後用該信箱登入即可使用付費版。</p>
+  <div class="login-form">
+    <label>Email<input type="email" id="inpLoginEmail" placeholder="you@gmail.com" autocomplete="email"></label>
+    <button type="button" class="btn primary" id="btnMagicLink">寄送登入連結</button>
+    <p class="hint">免密碼登入：輸入購買時提供的 Gmail，我們寄一封登入連結到信箱，點連結即登入。</p>
+    <p class="hint" id="paywallUser"></p>
+  </div>
+  <div class="mock-login hidden" id="mockLoginBox">
+    <p class="mock-login-title">測試用 mock 登入（?mock=1）</p>
+    <p class="hint">輸入授權名單內的 email 顯示付費版，其他 email 為免費版登入狀態。登入狀態只存在這台裝置的瀏覽器（localStorage）。</p>
+    <label>Email<input type="email" id="inpMockEmail" placeholder="you@example.com" autocomplete="email"></label>
+    <button type="button" class="btn primary" id="btnMockLogin">登入（測試）</button>
+  </div>
+  <button type="button" class="btn" id="btnPaywallClose">關閉</button>
+</dialog>
+<script src="js/core.js?v=20261214-3"></script>
+<script src="js/demo.js?v=20261214-3"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="js/app.js?v=20261214-3"></script>
 </body>
 </html>
