@@ -542,3 +542,25 @@ input.field-error{border-color:#ff5252!important;outline:2px solid rgba(255,82,8
 }
 
 html,body{overflow-anchor:none}
+
+/* ===== 修正包 20261214-1 ===== */
+/* ETF 開關：標籤左、開關右、正常尺寸（51×31）；整列 min-height 44 保留觸控範圍。
+   設定頁與抽屜共用同一份 DOM（搬移節點），一處修正兩處生效。 */
+label.cond-row.etf-row{flex-direction:row;justify-content:space-between;align-items:center;width:100%;min-height:44px;gap:12px}
+.etf-row>span{flex:1 1 auto;text-align:left}
+.etf-row input.switch,.etf-row .switch{width:51px;min-width:51px;max-width:51px;height:31px;min-height:31px;border-radius:16px;flex:0 0 auto;margin-left:auto}
+.etf-row .switch::after{top:2px;left:2px;width:27px;height:27px}
+.etf-row .switch:checked::after{left:22px}
+/* 同意勾選：44×44 點擊區包 24×24 方框，focus ring 方形 */
+#consentDialog label.check.consent-check{display:flex;flex-direction:row;align-items:center;gap:4px;min-height:44px;cursor:pointer}
+.consent-box{width:44px;height:44px;min-width:44px;display:grid;place-items:center;flex:0 0 auto}
+#consentDialog .consent-box input[type=checkbox]{width:24px;height:24px;min-width:24px;min-height:24px;margin:0;border-radius:0;accent-color:var(--primary);cursor:pointer}
+#consentDialog .consent-box input[type=checkbox]:focus-visible{outline:2px solid #7cc4ff;outline-offset:2px;border-radius:0}
+/* 無 Gemini Key：AI 動作鈕灰階停用外觀（仍可點，點擊顯示前往設定引導） */
+.btn.ai-no-key{opacity:.45;filter:grayscale(.7);cursor:not-allowed}
+.btn.accent.ai-no-key{background:#334155}
+.btn.ai-no-key:hover{background:#1b3357}
+.btn.accent.ai-no-key:hover{background:#334155}
+/* 營收事件參數包裝（未選營收事件時 hidden） */
+#revParams{display:flex;flex-direction:column;gap:8px}
+#revParams.hidden{display:none!important}
