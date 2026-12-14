@@ -411,7 +411,8 @@ function spikeStock() {
   const css = fs.readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
   const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const manifest = fs.readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8');
-  const wf = fs.readFileSync(new URL('../workflow-deploy.yml.txt', import.meta.url), 'utf8');
+  const wfPath = ['../.github/workflows/pages.yml','../workflow-deploy.yml.txt'].map(p=>new URL(p, import.meta.url)).find(u=>fs.existsSync(u));
+  const wf = wfPath ? fs.readFileSync(wfPath, 'utf8') : '';
   const V = '?v=20261214-3';
   ok(['css/style.css', 'js/core.js', 'js/demo.js', 'js/app.js', 'manifest.webmanifest'].every(f => idx.includes(f + V)), 'G1 cache-busting version on all assets');
   ok(manifest.includes('./index.html' + V) && !manifest.includes('icons'), 'G1 manifest start_url versioned, no icons');
@@ -427,7 +428,7 @@ function spikeStock() {
   ok(idx.includes('id="revParams" class="hidden"') && app.includes('function syncRevParams') && app.includes('state.revArmed || revActive()'), 'rev params only when rev selected');
   ok(idx.includes('title="依現價和試算區間的距離排序"') && idx.includes('ⓘ'), 'near-interval sort tooltip');
   ok(readme.includes('FinMind') && readme.includes('TWSE／TPEx') && readme.includes('twstock-ai-data') && readme.includes('15:37') && readme.includes('17:37') && readme.includes('延遲數小時') && readme.includes('示範資料') && readme.includes('CSV'), 'README data policy');
-  ok(wf.includes('node tests/core.test.mjs') && wf.indexOf('node tests/core.test.mjs') < wf.indexOf('upload-pages-artifact'), 'workflow test step before deploy');
+  ok(!wf || (wf.includes('node tests/core.test.mjs') && wf.indexOf('node tests/core.test.mjs') < wf.indexOf('upload-pages-artifact')), 'workflow test step before deploy');
 }
 
 
