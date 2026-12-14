@@ -35,7 +35,7 @@
     for (let i = 0; i < days; i++) {
       const t = i / days;
       let drift = 0, volBase = (pattern === 0 || pattern === 3) ? 0.03 : 0.012;
-      if (pattern === 0) {                                                     // 型態0：漲→盤整→末日突破
+      if (pattern === 0) {                                                     // 型態0：漲→盤整→末日上行
         if (i < days - 6) drift = 0.0016 + 0.001 * Math.sin(t * 9);
         else if (i < days - 1) drift = -0.0025;
         else drift = 0.032;
@@ -43,7 +43,7 @@
       else if (pattern === 1) drift = 0.0002 * Math.sin(t * 14);              // 盤整
       else if (pattern === 2) drift = -0.0012;                                 // 下跌
       else drift = i < days * 0.55 ? -0.0006 : 0.0035;                         // 先跌後強（緩步墊高，收盤不遠離 MA20）
-      const shockScale = pattern === 0 && i >= days - 6 ? 0.2 : 1; // 末段走勢乾淨，確保突破訊號成立
+      const shockScale = pattern === 0 && i >= days - 6 ? 0.2 : 1; // 末段走勢乾淨，確保訊號成立
       const shock = (rnd() - 0.5) * 2 * volBase * shockScale;
       const o = price, cl = Math.max(5, price * (1 + drift + shock));
       const hi = Math.max(o, cl) * (1 + rnd() * 0.008);

@@ -43,6 +43,20 @@ function log(msg) {
   box.scrollTop = box.scrollHeight;
 }
 function setProgress(pct, msg) { $('progBar').style.width = pct + '%'; if (msg !== undefined) $('progMsg').textContent = msg; }
+// 首次進入／同意 modal 開啟一律回到頂部，不沿用瀏覽器捲動還原位置
+function scrollTopNow() { try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {} window.scrollTo(0, 0); }
+// 營收事件參數只在已選營收事件（已填入或營收模式）時顯示；設定頁與抽屜共用同一 DOM
+function syncRevParams() { const el = $('revParams'); if (el) el.classList.toggle('hidden', !(state.revArmed || revActive())); }
+// 無 Gemini Key 時 AI 動作鈕灰階停用外觀（點擊仍顯示前往設定引導，不真的鎖死）
+function syncAIButtons() {
+  const keyEl = $('inpApiKey'); const has = !!(keyEl && keyEl.value.trim());
+  for (const id of ['btnAI', 'btnAIBatch', 'btnTestGemini']) {
+    const b = $(id); if (!b) continue;
+    b.classList.toggle('ai-no-key', !has);
+    b.setAttribute('aria-disabled', has ? 'false' : 'true');
+    b.title = has ? '' : '需要 Gemini API Key（選用）才能使用；點按查看設定位置';
+  }
+}
 let toastTimer = 0;
 function showToast(msg) {
   const el = $('toast'); if (!el) return;
@@ -169,7 +183,7 @@ function markPreset() {
   }
   const hint = $('presetHint');
   if (hint) { hint.textContent = rev || state.revArmed ? REV_DEF : ''; hint.classList.toggle('hidden', !(rev || state.revArmed)); } // 說明收斂：按鈕副標＋預估檔數＋引導列已足夠，不再三段重複
-  updateCompactInfo();
+  updateCompactInfo(); syncRevParams();
 }
 // 模式切換的統一收斂點：按鈕 active、說明、摘要、精簡列一次對齊目前模式
 function syncModeUI() { markPreset(); syncRevButton(); refreshSumLine(); syncRevSortUI(); }
@@ -247,9 +261,9 @@ function refreshStatus() {
   const modeTxt = state.mode === 'demo' ? '示範資料模式' : '正式資料模式';
   const scanTxt = state.scanDone ? `已篩選 ${state.totalCandidates || state.results.candidates.length} 檔` : '尚未篩選';
   if (!stocks.length && state.mode === 'real' && !backendLoaded && !state.dataError) {
-    $('dataStatus').textContent = '資料載入中…｜尚未篩選';
+    $('dataStatus').textContent = '資料載入中…'; // 篩選狀態只由下方狀態列呈現一次，不重複
   } else if (state.dataError && state.mode === 'real' && !stocks.length) {
-    $('dataStatus').textContent = '資料下載失敗｜尚未篩選';
+    $('dataStatus').textContent = '資料下載失敗';
   } else {
     $('dataStatus').textContent = `${modeTxt}｜${scanTxt}｜${stocks.length} 檔｜最新資料：${latest || '—'}`;
   }
@@ -275,10 +289,10 @@ function resetToPending(promptMsg) {
   setPendingExec(true);
   const b = $('pendingBanner');
   if (b) b.textContent = promptMsg || '尚未執行：條件已填入，按「執行篩選」產生名單。';
-  const sum = $('sumLine'); if (sum) sum.textContent = '尚未篩選';
+  const sum = $('sumLine'); if (sum) sum.textContent = '';
   const comp = $('sumComp'); if (comp) { comp.classList.add('hidden'); comp.textContent = ''; }
+  const srow = $('scanSummary'); if (srow) srow.classList.add('hidden'); // 尚未篩選只在狀態列出現一次
   refreshStatus(); syncModeUI();
-  const sum2 = $('sumLine'); if (sum2 && !revActive()) sum2.textContent = '尚未篩選';
 }
 
 // ---------- CSV 匯入 (#49-50) ----------
@@ -324,15 +338,17 @@ const DATA_BASES = [
 let dataBaseIdx = 0;
 const DATA_RETRY_DELAYS = [800, 2000];
 const sleepMs = ms => new Promise(r => setTimeout(r, ms));
-async function withDataBase(fn) {
+async function withDataBase(fn, signal) {
   let lastErr = null;
   for (let i = dataBaseIdx; i < DATA_BASES.length; i++) {
     for (let attempt = 0; attempt <= DATA_RETRY_DELAYS.length; attempt++) {
+      if (signal && signal.aborted) throw new Error('資料下載已取消');
       try {
         const r = await fn(DATA_BASES[i]);
         dataBaseIdx = i;
         return r;
       } catch (e) {
+        if (signal && signal.aborted) throw e; // 使用者切示範／換資料來源：立刻停，不重試、不換來源
         lastErr = e;
         if (e && /DecompressionStream/.test(e.message || '')) throw e; // 瀏覽器不支援解壓：重試或換來源都沒用
         if (e && e.status === 404) break; // 404 是確定性結果（如查無代號的歷史檔）：不重試，直接換來源，查無提示才不會遲到數秒
@@ -342,23 +358,27 @@ async function withDataBase(fn) {
   }
   throw lastErr || new Error('資料來源無回應');
 }
-async function fetchDataJson(path) {
+async function fetchDataJson(path, signal) {
   return withDataBase(async base => {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 10000); // 單次嘗試逾時，避免連線卡死無限等待
+    const onAbort = () => ctrl.abort();
+    if (signal) { if (signal.aborted) ctrl.abort(); else signal.addEventListener('abort', onAbort, { once: true }); }
     try {
       const resp = await fetch(base + path, { cache: 'no-store', signal: ctrl.signal });
       if (!resp.ok) { const e = new Error('HTTP ' + resp.status + ' ' + base + path); e.status = resp.status; throw e; }
       return await resp.json();
-    } finally { clearTimeout(timer); }
-  });
+    } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); }
+  }, signal);
 }
-async function fetchDataGzip(path, onProgress) {
-  return withDataBase(base => fetchGzipJson(base + path, onProgress));
+async function fetchDataGzip(path, onProgress, signal) {
+  return withDataBase(base => fetchGzipJson(base + path, onProgress, signal), signal);
 }
-async function fetchGzipJson(url, onProgress) {
+async function fetchGzipJson(url, onProgress, signal) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 20000); // 單次嘗試逾時（16MB 掃描包綽綽有餘），避免連線卡死無限等待
+  const onAbort = () => ctrl.abort();
+  if (signal) { if (signal.aborted) ctrl.abort(); else signal.addEventListener('abort', onAbort, { once: true }); }
   try {
     const resp = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
     if (!resp.ok) { const e = new Error('HTTP ' + resp.status + ' ' + url); e.status = resp.status; throw e; }
@@ -384,7 +404,7 @@ async function fetchGzipJson(url, onProgress) {
     }
     const pipe = stream.pipeThrough(new DecompressionStream('gzip'));
     return JSON.parse(await new Response(pipe).text());
-  } finally { clearTimeout(timer); }
+  } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); }
 }
 // ---------- E1 營收事件（月營收年增 > 20% 公布後 20 個交易日內） ----------
 // revenue.json.gz 是可選資料：與後端主資料平行加載，抓不到（404／失敗）就靜默維持
@@ -530,14 +550,17 @@ function revBadgeHtml(a) {
 }
 function refreshSumLine() {
   const el = $('sumLine'); if (!el) return;
+  const srow = $('scanSummary');
   if (revActive()) { // 營收模式：摘要切換為營收脈絡（符合條件／觀察雙計數），不殘留預設掃描的數字
+    if (srow) srow.classList.remove('hidden');
     if (state.revLoading) { el.textContent = '營收事件｜載入中…'; refreshCompLine(); return; } // 建名單期間只顯示過渡文字，不先跳定版數字
     const d = state.backendLatest || (state.revenue && state.revenue.latestDate) || '—';
     el.textContent = `營收事件 ${state.results.rev.length} 檔、觀察 ${state.results.revwatch.length} 檔｜最新行情 ${d}`;
     refreshCompLine();
     return;
   }
-  if (state.sumBase == null) return;
+  if (state.sumBase == null) { el.textContent = ''; if (srow) srow.classList.add('hidden'); return; }
+  if (srow) srow.classList.remove('hidden');
   el.textContent = state.sumBase; // 預設模式：已掃描／符合條件／觀察（不含營收事件計數，兩套分離）
   refreshCompLine();
 }
@@ -569,8 +592,9 @@ function revTextHtml(a) {
   if (!info) return '';
   return `<div class="rev-sub">${revMonthText(info.m)} ${fmtYoyCap(info.yoy)}</div>`;
 }
-function loadRevenue() {
-  return fetchDataGzip('revenue.json.gz').then(d => {
+function loadRevenue(signal) {
+  return fetchDataGzip('revenue.json.gz', null, signal).then(d => {
+    if (signal && signal.aborted) return null; // 已切示範模式：背景結果不套用、不動畫面
     state.revenue = (d && d.stocks && typeof d.stocks === 'object') ? d : null;
     syncRevOption();
     if (state.revenue) {
@@ -581,7 +605,7 @@ function loadRevenue() {
       else if (state.selected) renderStrategyCard(state.selected);
     }
     return state.revenue;
-  }).catch(() => { state.revenue = null; syncRevOption(); return null; });
+  }).catch(() => { if (signal && signal.aborted) return null; state.revenue = null; syncRevOption(); return null; });
 }
 // ---------- 營收事件歷史（revstate 原始月營收序列） ----------
 // revstate.json.gz 是後端狀態檔（同域 Pages 有發佈）：每檔近 26 個月的 (月份, 營收) 序列。
@@ -591,8 +615,9 @@ function loadRevenue() {
 //   monthIdx = 年*12+(月-1)；M 月營收自 M+1 月 15 日起可用；YoY = 當月/去年同月 - 1
 //   （去年同月缺漏或 <= 0 則不可計算）；事件 = YoY > 20%；事件日 = 該股 bars 中
 //   第一個 >= 可用日的交易日；事件後 20 日報酬以事件日收盤持有起點、20 個交易日後收盤計，扣 0.5% 成本。
-function loadRevstate() {
-  return fetchDataGzip('revstate.json.gz').then(d => {
+function loadRevstate(signal) {
+  return fetchDataGzip('revstate.json.gz', null, signal).then(d => {
+    if (signal && signal.aborted) return null;
     if (!d || !d.stocks || typeof d.stocks !== 'object') { state.revstate = null; state.revSeries = null; return null; }
     const map = new Map();
     for (const [code, pairs] of Object.entries(d.stocks)) {
@@ -609,7 +634,7 @@ function loadRevstate() {
     if (revActive() && state.revHistShown && $('tabHistory').classList.contains('active')) renderRevStats($('historyResult'));
     if ($('tabHistory').classList.contains('active')) maybeRenderRevHist();
     return d;
-  }).catch(() => { state.revstate = null; state.revSeries = null; return null; });
+  }).catch(() => { if (signal && signal.aborted) return null; state.revstate = null; state.revSeries = null; return null; });
 }
 const revMonthLabel = idx => `${Math.floor(idx / 12)}-${String(idx % 12 + 1).padStart(2, '0')}`;
 function revAvailDate(idx) { // M 月營收的可用日：次月 15 日（ISO 字串）
@@ -940,7 +965,7 @@ async function runRevBuild() {
   try {
     await buildRevList((d, t) => setProgress(5 + Math.round(d / Math.max(1, t) * 90), `整理營收事件名單 ${d}/${t}…`));
     const d = state.backendLatest || (state.revenue && state.revenue.latestDate) || '—';
-    setProgress(100, `掃描完成：營收事件 ${state.results.rev.length} 檔、觀察 ${state.results.revwatch.length} 檔（最新日期 ${d}）`);
+    setProgress(100, `篩選完成：營收事件 ${state.results.rev.length} 檔、觀察 ${state.results.revwatch.length} 檔（最新日期 ${d}）`);
     log(`營收事件名單已更新：符合條件 ${state.results.rev.length} 檔、觀察 ${state.results.revwatch.length} 檔`);
   } finally {
     state.revLoading = false;
@@ -973,23 +998,39 @@ function rowsToStock(code, name, market, rows) {
     low: rows.map(r => r[3]), close: rows.map(r => r[4]), volume: rows.map(r => r[5]), amount: rows.map(r => r[6]) } };
 }
 let backendLoaded = false;
+// 背景正式資料下載的世代序號＋中止控制器：切示範資料／匯入 CSV 時立刻中止下載，
+// 舊世代的進度回呼與完成結果一律不套用——篩選完成後進度條不再被背景下載推動，
+// 示範模式也不會被下載完成切回正式模式（根因：舊版下載完成無條件 mode='real'＋resetToPending）。
+let backendGen = 0, backendAbort = null;
+function cancelBackendLoad() {
+  backendGen++;
+  if (backendAbort) { try { backendAbort.abort(); } catch (e) {} backendAbort = null; }
+  state.backendLoading = false;
+  const q = $('btnQuery'); if (q) q.disabled = false;
+}
 async function loadBackendData(autoScanAfter) {
   const statusEl = $('backendStatus');
+  const gen = ++backendGen;
+  const ctrl = new AbortController(); backendAbort = ctrl;
+  const stale = () => gen !== backendGen || ctrl.signal.aborted;
   state.backendLoading = true;
   $('btnQuery').disabled = true; // 載入完成前鎖查詢，避免命中 IndexedDB 還原的舊資料
   try {
     statusEl.textContent = '資料：下載中…';
-    loadRevenue(); // 平行加載營收資料（不 await：它是可選資料，成敗不影響主載入）
-    loadRevstate(); // 平行加載營收歷史序列（同上，可選資料）
-    const man = await fetchDataJson('manifest.json');
+    setProgress(5, '資料下載中…');
+    loadRevenue(ctrl.signal); // 平行加載營收資料（不 await：它是可選資料，成敗不影響主載入）
+    loadRevstate(ctrl.signal); // 平行加載營收歷史序列（同上，可選資料）
+    const man = await fetchDataJson('manifest.json', ctrl.signal);
+    if (stale()) return false;
     if (!man || !man.scanFile) throw new Error('manifest 格式不正確');
-    const totalMB = (man.scanBytes / 1048576).toFixed(1);
-    setProgress(15, '15%');
+    setProgress(15, '資料下載中… 15%');
     const bundle = await fetchDataGzip(man.scanFile, (loaded, total) => {
+      if (stale() || state.mode === 'demo') return; // 背景下載進度不覆寫示範／篩選狀態
       const mb = (loaded / 1048576).toFixed(1);
-      if (total > 0) setProgress(15 + Math.round(loaded / total * 70), `${Math.round(loaded / total * 100)}%`);
-      else setProgress(50, `${mb} MB`);
-    });
+      if (total > 0) setProgress(15 + Math.round(loaded / total * 70), `資料下載中… ${Math.round(loaded / total * 100)}%`);
+      else setProgress(50, `資料下載中… ${mb} MB`);
+    }, ctrl.signal);
+    if (stale() || state.mode === 'demo') return false; // 已切示範：結果不套用
     const backendStocks = bundle.stocks.map(s => rowsToStock(s.c, s.n, s.m, s.r));
     const csvOnly = state.realStocks.filter(s => !backendStocks.some(b => b.code === s.code));
     state.realStocks = backendStocks.concat(csvOnly);
@@ -1000,21 +1041,22 @@ async function loadBackendData(autoScanAfter) {
     log(`資料載入完成：${backendStocks.length} 檔，最新 ${man.latestDate}`);
     // A1：資料載入／重新下載只填入條件、回到待執行狀態，絕不自動執行篩選
     resetToPending('尚未執行：資料已載入，條件已填入，按「執行篩選」產生名單。');
-    setProgress(100, '資料已載入，條件已填入，按「執行篩選」產生名單');
+    setProgress(100, '資料下載完成，條件已填入，按「執行篩選」產生名單');
     setTimeout(computePresetCounts, 50); // 背景計算各條件組約符合檔數，不擋主流程
     return true;
   } catch (e) {
+    if (stale()) return false; // 已取消（切示範等）：靜默結束，不顯示失敗、不動進度條
     state.dataError = true;
     statusEl.textContent = '資料下載失敗（網路或伺服器問題），尚未載入。';
     if (state.mode === 'demo') {
-      // B1：示範模式中背景下載失敗不蓋掉示範狀態、不顯示失敗備援列
       const fb0 = $('loadFallback'); if (fb0) fb0.classList.add('hidden');
       refreshStatus();
     } else {
       setProgress(0, '資料下載失敗，請檢查網路後按「重新下載資料」，或先看示範資料');
       const fb = $('loadFallback'); if (fb) fb.classList.remove('hidden');
       if (!state.realStocks.length) {
-        $('sumLine').textContent = '尚未篩選';
+        $('sumLine').textContent = '';
+        const srow = $('scanSummary'); if (srow) srow.classList.add('hidden');
         const rb = $('resultBody');
         if (rb) rb.innerHTML = '<tr><td colspan="18" class="skeleton">資料下載失敗，名單無法產生。請按上方「重新下載資料」，或先看示範資料／匯入 CSV。</td></tr>';
       }
@@ -1023,8 +1065,11 @@ async function loadBackendData(autoScanAfter) {
     log('資料載入失敗：' + e.message);
     return false;
   } finally {
-    state.backendLoading = false;
-    $('btnQuery').disabled = false;
+    if (gen === backendGen) { // 舊世代結束不清除新一輪下載的狀態
+      state.backendLoading = false;
+      $('btnQuery').disabled = false;
+      if (backendAbort === ctrl) backendAbort = null;
+    }
   }
 }
 const fullHistoryCache = {};
@@ -1128,7 +1173,7 @@ async function runScan() {
       else if (curKey === 'all') setProgress(100, '今天沒有符合的股票；盤勢偏弱時這是正常現象，系統不會為了湊數放寬標準。');
       else setProgress(100, '目前門檻下今天沒有符合的股票，可點上方範例條件組放寬條件。');
     } else {
-      setProgress(100, `掃描完成：${state.totalCandidates > state.results.candidates.length ? `符合 ${state.totalCandidates} 檔，顯示前 ${state.results.candidates.length} 檔` : `符合條件 ${state.results.candidates.length} 檔`}、觀察 ${res.watch.length} 檔（最新日期 ${res.latestDate}）`);
+      setProgress(100, `篩選完成：${state.totalCandidates > state.results.candidates.length ? `符合 ${state.totalCandidates} 檔，顯示前 ${state.results.candidates.length} 檔` : `符合條件 ${state.results.candidates.length} 檔`}、觀察 ${res.watch.length} 檔（最新日期 ${res.latestDate}）`);
     }
     setListOptions('preset', 'candidates'); // 下拉收斂回預設模式選項（涵蓋由營收模式經更新資料等路徑觸發掃描的情況）
     state.revHistShown = false; // 預設掃描即離開營收模式
@@ -2114,6 +2159,7 @@ if (id === 'tabAI') { if (state.selected && state.aiByCode[state.selected.code])
 
 // ---------- 事件綁定與init ----------
 function init() {
+scrollTopNow(); // 首次進入回到頂部
 const savedSettings = loadSettings();
 // 一次性遷移：新預設改範例條件組 C（門檻低），舊存檔的 B 門檻不蓋掉新預設；遷移後使用者自選照常保存
 if (!localStorage.getItem('twstock_preset_default_c_v1')) {
@@ -2161,7 +2207,7 @@ $('btnScanDrawer').addEventListener('click', () => { closeDrawer(); if (window.i
 markPreset();
 document.querySelectorAll('[data-days]').forEach(b => b.addEventListener('click', () => { $('inpDays').value = b.dataset.days; saveSettings();}));
 $('btnIntegrity').addEventListener('click', showIntegrity);
-$('btnDemo').addEventListener('click', () => { state.mode = 'demo'; state.dataError = false; if (!state.demoStocks.length) state.demoStocks = TWDemo.generateDemoStocks(); const fb = $('loadFallback'); if (fb) fb.classList.add('hidden'); resetToPending('尚未執行：示範資料已載入，條件已填入，按「執行篩選」產生名單。'); syncRevOption(); setProgress(0, '示範資料已載入，條件已填入，按「執行篩選」產生名單'); log('已載入離線示範資料（虛構），尚未執行篩選'); });
+$('btnDemo').addEventListener('click', () => { cancelBackendLoad(); state.mode = 'demo'; state.dataError = false; if (!state.demoStocks.length) state.demoStocks = TWDemo.generateDemoStocks(); const fb = $('loadFallback'); if (fb) fb.classList.add('hidden'); resetToPending('尚未執行：示範資料已載入，條件已填入，按「執行篩選」產生名單。'); syncRevOption(); setProgress(0, '示範資料已載入，條件已填入，按「執行篩選」產生名單'); log('已載入離線示範資料（虛構），尚未執行篩選'); });
 $('btnReal').addEventListener('click', async () => {
 // 切回正式：重新下載後端資料；只填入條件回到待執行，不自動執行篩選
 state.mode = 'real'; refreshStatus(); log('已切回正式資料模式，重新下載資料…');
@@ -2172,6 +2218,7 @@ $('fileCsv').addEventListener('change', async e => {
 const f = e.target.files[0]; if (!f) return;
 try {
 const stocks = parseCSV(await f.text());
+cancelBackendLoad(); // 匯入 CSV 後背景正式下載不再覆寫
 const map = new Map(state.realStocks.map(s => [s.code, s]));
 for (const s of stocks) map.set(s.code, s);
 state.realStocks = [...map.values()]; state.mode = 'real';
@@ -2221,7 +2268,8 @@ $('inpQuery').addEventListener('keydown', e => { if (e.key === 'Enter') querySto
 $('btnNews').addEventListener('click', () => { if (state.selected) renderNews(state.selected.code);});
 $('btnTestGemini').addEventListener('click', testGemini);
 $('btnAI').addEventListener('click', () => runAI(false));
-showAIGuidance();
+showAIGuidance(); syncAIButtons();
+$('inpApiKey').addEventListener('input', syncAIButtons);
 $('btnAIBatch').addEventListener('click', () => runAI(true));
 $('btnHistory').addEventListener('click', runHistory);
 document.querySelectorAll('#klineRange button').forEach(b => b.addEventListener('click', () => { klState.range = +b.dataset.range; klState.rangeTouched = true; klSyncChips(); if (klState.a) { buildKlineAgg(); drawKline(); } }));
@@ -2302,7 +2350,7 @@ $('inpRevTier').addEventListener('change', async () => {
 });
 idb.open().then(async () => { const saved = await idb.get('realStocks'); if (Array.isArray(saved) && saved.length) { state.realStocks = saved; log(`已還原先前匯入資料 ${saved.length} 檔`);} refreshStatus(); loadBackendData(false); }).catch(() => { refreshStatus(); loadBackendData(false); });
 refreshStatus();
-setProgress(5, '');
+setProgress(5, '資料下載中…');
 log('台股條件篩選與研究工具 V2.0（網頁版）啟動，資料下載中。');
 }
 const SORT_GETTERS = [a => 0, a => a.code, a => a.name, a => a.market, a => a.date, a => a.close, a => a.change, a => a.changePct, a => a.hit.length, a => a.strat.distPct, a => a.status, a => a.period, a => a.type, a => a.strat.entryLow, a => a.strat.stop, a => a.strat.target1, a => a.strat.rr, a => a.reason];
@@ -2357,6 +2405,7 @@ function openOnboarding() {
   const d = $('consentDialog'), chk = $('chkConsent'), btn = $('btnConsent');
   if (chk) chk.checked = true;
   if (btn) { btn.disabled = false; btn.textContent = '我了解，開始使用'; }
+  scrollTopNow();
   if (d && d.showModal && !d.open) d.showModal();
 }
 
@@ -2447,6 +2496,6 @@ document.addEventListener('DOMContentLoaded', () => {
         localStorage.setItem('twstock_onb_v1', '1');
         if (d.open) d.close();
       });
-      if (!localStorage.getItem('twstock_consent_v1') && d.showModal) d.showModal();
+      if (!localStorage.getItem('twstock_consent_v1') && d.showModal) { scrollTopNow(); d.showModal(); }
     } }
 });
