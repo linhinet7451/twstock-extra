@@ -396,11 +396,38 @@ function spikeStock() {
   ok(idx.includes('<th>試算上緣一</th>') && app.includes('試算上緣二（進階）'), 'C5 target2 advanced only');
   ok((idx.match(/kl-legend/g) || []).length === 1 && !idx.includes('color-legend'), 'C7 single kline legend');
   ok(app.includes("showToast(`已儲存『${name}』`)") && idx.includes('id="toast"'), 'D2 save toast');
-  ok(idx.includes('>接近區間</button>') && css.includes('mask-image:linear-gradient'), 'D3 sort chips short + gradient');
+  ok(idx.includes('接近區間 <span') && css.includes('mask-image:linear-gradient'), 'D3 sort chips short + gradient');
   ok(!idx.includes('data-tab="tabLog"') && idx.includes('<summary>更新紀錄</summary>'), 'D5 log in advanced tools');
-  ok(css.includes('input,select{min-height:44px}') && css.includes('.switch{width:56px'), 'D6 touch targets 44');
+  ok(css.includes('input,select{min-height:44px}') && css.includes('.etf-row input.switch'), 'D6 touch targets 44 (ETF row 44, switch normal size)');
   const a0 = core.analyze(stocks[0], '自動判斷');
   ok(a0.strat.basis.includes('近期低點=') && a0.strat.invalid.startsWith('試算下限：依 ATR 推算'), 'A5 basis/invalid runtime');
+}
+
+// 修正包 20261214-1 靜態斷言
+{
+  const fs = require('fs');
+  const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+  const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  const manifest = fs.readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8');
+  const wf = fs.readFileSync(new URL('../workflow-deploy.yml.txt', import.meta.url), 'utf8');
+  const V = '?v=20261214-1';
+  ok(['css/style.css', 'js/core.js', 'js/demo.js', 'js/app.js', 'manifest.webmanifest'].every(f => idx.includes(f + V)), 'G1 cache-busting version on all assets');
+  ok(manifest.includes('./index.html' + V) && !manifest.includes('icons'), 'G1 manifest start_url versioned, no icons');
+  ok(readme.includes('每次部署都必須把版本字串換成新值'), 'G1 README bump rule');
+  ok(app.includes('function cancelBackendLoad') && app.includes('cancelBackendLoad(); state.mode = \'demo\''), 'demo entry cancels background formal download');
+  ok(app.includes('backendGen') && app.includes('stale()') && app.includes("state.mode === 'demo') return"), 'stale download progress/result never applied');
+  ok(app.includes("'資料下載中…'") && app.includes('資料下載完成，條件已填入') && app.includes('篩選完成：'), 'download vs scan-complete progress states separated');
+  ok(css.includes('label.cond-row.etf-row{flex-direction:row;justify-content:space-between') && css.includes('.etf-row input.switch,.etf-row .switch{width:51px'), 'ETF label left switch right normal size');
+  ok(!idx.includes('<span id="sumLine">尚未篩選</span>') && idx.includes('summary-row hidden') && !app.includes('資料載入中…｜尚未篩選'), 'header no duplicate 尚未篩選');
+  ok(app.includes('function scrollTopNow') && app.includes("history.scrollRestoration = 'manual'") && app.includes('scrollTopNow(); d.showModal()'), 'first entry / consent open scrolls top');
+  ok(idx.includes('class="consent-box"') && css.includes('.consent-box{width:44px;height:44px') && css.includes('input[type=checkbox]{width:24px;height:24px') && css.includes(':focus-visible{outline:2px solid #7cc4ff;outline-offset:2px;border-radius:0}'), 'consent 44 hit area, 24 box, square focus ring');
+  ok(app.includes('function syncAIButtons') && app.includes("'btnAI', 'btnAIBatch', 'btnTestGemini'") && css.includes('.btn.ai-no-key{opacity:.45;filter:grayscale'), 'no Gemini key greys AI buttons');
+  ok(idx.includes('id="revParams" class="hidden"') && app.includes('function syncRevParams') && app.includes('state.revArmed || revActive()'), 'rev params only when rev selected');
+  ok(idx.includes('title="依現價和試算區間的距離排序"') && idx.includes('ⓘ'), 'near-interval sort tooltip');
+  ok(readme.includes('FinMind') && readme.includes('TWSE／TPEx') && readme.includes('twstock-ai-data') && readme.includes('15:37') && readme.includes('17:37') && readme.includes('延遲數小時') && readme.includes('示範資料') && readme.includes('CSV'), 'README data policy');
+  ok(wf.includes('node tests/core.test.mjs') && wf.indexOf('node tests/core.test.mjs') < wf.indexOf('upload-pages-artifact'), 'workflow test step before deploy');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
