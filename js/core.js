@@ -22,7 +22,7 @@
     for (let i = p; i < v.length; i++) { prev = v[i] * k + prev * (1 - k); out[i] = prev; }
     return out;
   }
-  // 移除價格全 0 的無計入佔位列（close<=0）：避免污染 low60→支撐→試算下限/試算上緣計算。
+  // 移除價格全 0 的無計入佔位列（close<=0）：避免污染 low60→近期低點→試算下限/試算上緣計算。
   // 各陣列同步過濾；amount 可能不存在需防呆；無零列時直接回傳原物件。
   function filterBars(b) {
     if (!b || !b.close || !b.close.some(c => !(c > 0))) return b;
@@ -158,7 +158,7 @@
     ['成交量放大', 10, ind => ind.volRatio != null && ind.volRatio >= 1.5],
     ['OBV偏多', 6, ind => last(ind.obv) > Math.max(...ind.obv.slice(-21, -1))],
     ['ADX趨勢強度', 6, ind => last(ind.adx) >= 25 && last(ind.plusDi) > last(ind.minusDi)],
-    ['突破前高', 10, ind => ind.prev20High != null && last(ind.bars.close) > ind.prev20High],
+    ['高於前20日高點', 10, ind => ind.prev20High != null && last(ind.bars.close) > ind.prev20High],
     ['Supertrend翻多', 8, ind => last(ind.stBull) === true],
     ['一目均衡表偏多', 6, ind => {
       const i = ind.bars.close.length - 1, a = ind.senkouA[i - 26], bb = ind.senkouB[i - 26], cl = ind.bars.close[i];
@@ -185,7 +185,7 @@
     const baseMa = period === '長線' ? last(ind.ma60) : last(ind.ma20);
     if (baseMa == null) return null;
     const isBreakout = ind.prev20High != null && close > ind.prev20High && ind.volRatio != null && ind.volRatio >= 1.2; // #109
-    const type = isBreakout ? '突破價格位置' : '一般價格位置'; // #108
+    const type = isBreakout ? '高於前高位置' : '一般價格位置'; // #108
     let entryLow = Math.min(close - 0.45 * atr, baseMa + 0.25 * atr);   // #110
     let entryHigh = Math.min(close, baseMa + 0.65 * atr);               // #111
     if (entryLow >= entryHigh) entryLow = entryHigh - tickSize(entryHigh);
@@ -205,7 +205,7 @@
     let status;
     if (close < entryLow - 0.5 * atr) status = '條件失效';
     else if (close >= entryLow && close <= entryHigh) status = '價格接近試算區間';
-    else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '突破試算上緣';
+    else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '高於試算上緣';
     else if (close > entryHigh + 0.8 * atr) status = '價格偏離均線';
     else status = '價格略高於試算區間';
     // 條件符合度 (#124-132)
@@ -222,9 +222,9 @@
     return {
       period, holding, type, baseMa, entryLow: roundTick(entryLow), entryHigh: roundTick(entryHigh),
       entryMid, stop, target1, target2, rr, distPct, status, entryScore, parts, support,
-      basis: `基準均線 ${period === '長線' ? 'MA60' : 'MA20'}=${baseMa.toFixed(2)}｜ATR14=${atr.toFixed(2)}｜支撐參考=${support.toFixed(2)}`,
+      basis: `基準均線 ${period === '長線' ? 'MA60' : 'MA20'}=${baseMa.toFixed(2)}｜ATR14=${atr.toFixed(2)}｜近期低點=${support.toFixed(2)}`,
       trigger: `試算區間（範例）為 ${roundTick(entryLow).toFixed(2)}～${roundTick(entryHigh).toFixed(2)}，由基準均線與 ATR 推導`,
-      invalid: `收盤低於試算下限 ${stop.toFixed(2)}，或篩選條件不再成立`,
+      invalid: `試算下限：依 ATR 推算（${stop.toFixed(2)}）`,
     };
   }
 
@@ -301,7 +301,7 @@
       const hitsOk = a.hit.length >= o.minHits;
       if (!hitsOk) stats.hitLow++;
       const ok = hitsOk && a.entryScore >= o.minEntry && a.status !== '條件失效' && a.status !== '價格偏離均線' && priceOk && a.strat.rr >= 1.5; // #138-139
-      if (ok) { a.reason = `成立 ${a.hit.length}/13 項、技術 ${a.techScore} 分、條件符合度 ${a.entryScore} 分、試算比例 1:${a.strat.rr.toFixed(2)}，狀態「${a.status}」`; candidates.push(a); }
+      if (ok) { a.reason = `成立 ${a.hit.length}/13 項、試算比例 1:${a.strat.rr.toFixed(2)}，狀態「${a.status}」`; candidates.push(a); }
       else {
         let why;
         if (!hitsOk) why = `成立條件 ${a.hit.length}/13 項，未達 ${o.minHits} 項`;
@@ -310,7 +310,7 @@
         else if (a.status === '價格偏離均線') why = '價格偏離試算區間較遠';
         else if (a.status === '條件失效') why = '篩選條件已失效';
         else why = `狀態「${a.status}」，現價不在試算區間（範例）內`;
-        a.reason = '技術 ' + a.techScore + ' 分，' + why;
+        a.reason = `成立 ${a.hit.length}/13 項，` + why;
         watch.push(a); stats.entryFail++;
       }
     }
@@ -320,7 +320,7 @@
     // 排序模式：白話名稱為現行 UI 用語，舊名稱保留相容（舊設定存檔）。
     // 「營收成長最多」不在 core：core 無營收資料，由 app.js 以營收年增率在顯示層排序。
     if (o.sortMode === '條件最多' || o.sortMode === '技術條件優先') candidates.sort((x, y) => y.hit.length - x.hit.length || y.techScore - x.techScore || y.entryScore - x.entryScore); // #143
-    else if (o.sortMode === '最接近參考價' || o.sortMode === '條件符合度優先') candidates.sort((x, y) => x.strat.distPct - y.strat.distPct || y.entryScore - x.entryScore || y.techScore - x.techScore); // #144
+    else if (o.sortMode === '最接近試算區間') candidates.sort((x, y) => x.strat.distPct - y.strat.distPct || y.entryScore - x.entryScore || y.techScore - x.techScore); // #144
     else candidates.sort((x, y) => composite(y) - composite(x));
     watch.sort((x, y) => y.techScore - x.techScore || y.entryScore - x.entryScore);
     return { candidates: candidates.slice(0, o.topN), allCandidates: candidates, watch, stats, latestDate }; // #66 門檻嚴格，不湊數
@@ -338,7 +338,7 @@
   // strat.rr ≥ 1.5、priceOk（stop < entryLow < target1）且 stop > 0。門檻由呼叫端傳入。
   // 計次採逐日：每個訊號日都列入（days＝訊號日總數）；連續訊號日合併為一「波」（waves）。
   // 執行依訊號日狀態分組，照工具當天給使用者的建議模擬持有起點：
-  //   訊號日持有組（狀態「價格接近試算區間」或「突破試算上緣」）：訊號日收盤持有起點、持有滿天數；
+  //   訊號日持有組（狀態「價格接近試算區間」或「高於試算上緣」）：訊號日收盤持有起點、持有滿天數；
   //     試算上緣/試算下限觸及以訊號日策略價位、持有期間 high/low 判定。
   //   回到區間組（狀態「價格略高於試算區間」）：訊號日不計入，往後 waitDays（預設 5）個交易日內，
   //     第一個收盤 ≤ 訊號日價格位置區上緣（entryHigh）的日子以該日收盤持有起點；沒等到＝未計入
@@ -367,7 +367,7 @@
     if (volRatioAt != null && volRatioAt >= 1.5) s += 10;                          // 成交量放大
     { let m = -Infinity; for (let j = i - 20; j < i; j++) if (ind.obv[j] > m) m = ind.obv[j]; if (ind.obv[i] > m) s += 6; } // OBV偏多
     if (ind.adx[i] >= 25 && ind.plusDi[i] > ind.minusDi[i]) s += 6;                // ADX趨勢強度
-    if (prevHighAt != null && c[i] > prevHighAt) s += 10;                          // 突破前高
+    if (prevHighAt != null && c[i] > prevHighAt) s += 10;                          // 高於前20日高點
     if (ind.stBull[i] === true) s += 8;                                            // Supertrend翻多
     { const a = ind.senkouA[i - 26], bb = ind.senkouB[i - 26];                     // 一目均衡表偏多
       if (a != null && bb != null && c[i] > a && c[i] > bb && ind.tenkan[i] > ind.kijun[i]) s += 6; }
@@ -400,7 +400,7 @@
     let status;
     if (close < entryLow - 0.5 * atr) status = '條件失效';
     else if (close >= entryLow && close <= entryHigh) status = '價格接近試算區間';
-    else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '突破試算上緣';
+    else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '高於試算上緣';
     else if (close > entryHigh + 0.8 * atr) status = '價格偏離均線';
     else status = '價格略高於試算區間';
     const parts = {
@@ -613,7 +613,7 @@
             const ba = analyzeWindow(b, buy, o.periodMode);
             record('wait', buy, (ba && ba.strat) || a.strat);
           } else curWave.unfilled++;
-        } else { // 價格接近試算區間 / 突破試算上緣 → 訊號日持有
+        } else { // 價格接近試算區間 / 高於試算上緣 → 訊號日持有
           out.direct.days++; out.direct.dates.push(b.dates[end]);
           curWave.direct++; curWave.fills.push({ idx: end, sigIdx: end, group: 'direct' });
           record('direct', end, a.strat);
