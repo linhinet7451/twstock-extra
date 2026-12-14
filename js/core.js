@@ -239,7 +239,7 @@
       code: stock.code, name: stock.name, market: stock.market, isDemo: !!stock.isDemo,
       date: stock.bars.dates[n - 1], close: c[n - 1], change: chg,
       changePct: n >= 2 && c[n - 2] ? chg / c[n - 2] * 100 : 0,
-      techScore: score, hit, miss, ind, strat,
+      techScore: score, hit, miss, hitCount: hit.length, ind, strat,
       vlag: strat.target1 > c[n - 1] * 1.5,
       entryScore: strat.entryScore, status: strat.status, period: strat.period, type: strat.type,
       avgAmount20M: ind.avgAmount20M, volRatio: ind.volRatio,
@@ -250,9 +250,13 @@
   function isETF(code) { return /^00/.test(code); } // #47 粗略估算
 
   // ---------- 全市場掃描 (#98-99, #138-147) ----------
+  // minHits（成立項數門檻，0～13，預設 0＝不啟用）：13 項訊號中實際成立項數
+  // （analyze 的 hit 陣列長度）的下限，與技術條件分（加權分）是兩個獨立門檻，
+  // 兩者同時成立才進符合條件名單。UI 的「至少成立幾項條件」滑桿即對應此欄位，
+  // 滑桿同時依對照表填入技術條件分／條件符合度門檻（對照表在 app.js HITS_MAP）。
   function scan(stocks, opts) {
-    const o = Object.assign({ topN: 10, minTech: 65, minAvgAmountM: 10, minEntry: 45, includeETF: false, periodMode: '自動判斷', sortMode: '綜合模式' }, opts);
-    const stats = { scanned: 0, typeExcluded: 0, historyShort: 0, qualityBad: 0, amountLow: 0, techLow: 0, stratFail: 0, entryFail: 0 };
+    const o = Object.assign({ topN: 10, minTech: 65, minAvgAmountM: 10, minEntry: 45, minHits: 0, includeETF: false, periodMode: '自動判斷', sortMode: '綜合模式' }, opts);
+    const stats = { scanned: 0, typeExcluded: 0, historyShort: 0, qualityBad: 0, amountLow: 0, techLow: 0, hitLow: 0, stratFail: 0, entryFail: 0 };
     const candidates = [], watch = [], seen = new Set(), eligible = [];
     for (const s of stocks) {
       if (seen.has(s.code)) continue; seen.add(s.code);
@@ -294,11 +298,14 @@
       if (a.avgAmount20M == null || a.avgAmount20M < o.minAvgAmountM) { stats.amountLow++; continue; }
       if (a.techScore < o.minTech) { stats.techLow++; continue; }
       const priceOk = a.strat.stop < a.strat.entryLow && a.strat.entryLow < a.strat.target1;
-      const ok = a.entryScore >= o.minEntry && a.status !== '條件失效' && a.status !== '價格偏離均線' && priceOk && a.strat.rr >= 1.5; // #138-139
-      if (ok) { a.reason = `技術 ${a.techScore} 分、條件符合度 ${a.entryScore} 分、試算比例 1:${a.strat.rr.toFixed(2)}，狀態「${a.status}」`; candidates.push(a); }
+      const hitsOk = a.hit.length >= o.minHits;
+      if (!hitsOk) stats.hitLow++;
+      const ok = hitsOk && a.entryScore >= o.minEntry && a.status !== '條件失效' && a.status !== '價格偏離均線' && priceOk && a.strat.rr >= 1.5; // #138-139
+      if (ok) { a.reason = `成立 ${a.hit.length}/13 項、技術 ${a.techScore} 分、條件符合度 ${a.entryScore} 分、試算比例 1:${a.strat.rr.toFixed(2)}，狀態「${a.status}」`; candidates.push(a); }
       else {
         let why;
-        if (a.entryScore < o.minEntry) why = `條件符合度 ${a.entryScore} 未達 ${o.minEntry}`;
+        if (!hitsOk) why = `成立條件 ${a.hit.length}/13 項，未達 ${o.minHits} 項`;
+        else if (a.entryScore < o.minEntry) why = `條件符合度 ${a.entryScore} 未達 ${o.minEntry}`;
         else if (a.strat.rr < 1.5) why = `試算上緣空間不足（試算比例 1:${a.strat.rr.toFixed(2)} 未達 1.5）`;
         else if (a.status === '價格偏離均線') why = '價格偏離試算區間較遠';
         else if (a.status === '條件失效') why = '篩選條件已失效';
@@ -310,8 +317,10 @@
     const liqScore = a => Math.min(100, Math.max(0, Math.log10(Math.max(a.avgAmount20M || 1, 1)) * 50));
     const rrScore = a => Math.min(100, a.strat.rr / 3 * 100);
     const composite = a => a.techScore * 0.42 + a.entryScore * 0.38 + liqScore(a) * 0.10 + rrScore(a) * 0.10; // #142
-    if (o.sortMode === '技術條件優先') candidates.sort((x, y) => y.techScore - x.techScore || y.entryScore - x.entryScore || (y.avgAmount20M || 0) - (x.avgAmount20M || 0)); // #143
-    else if (o.sortMode === '條件符合度優先') candidates.sort((x, y) => y.entryScore - x.entryScore || x.strat.distPct - y.strat.distPct || y.techScore - x.techScore); // #144
+    // 排序模式：白話名稱為現行 UI 用語，舊名稱保留相容（舊設定存檔）。
+    // 「營收成長最多」不在 core：core 無營收資料，由 app.js 以營收年增率在顯示層排序。
+    if (o.sortMode === '條件最多' || o.sortMode === '技術條件優先') candidates.sort((x, y) => y.hit.length - x.hit.length || y.techScore - x.techScore || y.entryScore - x.entryScore); // #143
+    else if (o.sortMode === '最接近參考價' || o.sortMode === '條件符合度優先') candidates.sort((x, y) => x.strat.distPct - y.strat.distPct || y.entryScore - x.entryScore || y.techScore - x.techScore); // #144
     else candidates.sort((x, y) => composite(y) - composite(x));
     watch.sort((x, y) => y.techScore - x.techScore || y.entryScore - x.entryScore);
     return { candidates: candidates.slice(0, o.topN), allCandidates: candidates, watch, stats, latestDate }; // #66 門檻嚴格，不湊數
