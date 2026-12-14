@@ -20,7 +20,7 @@
 
 ## 部署與快取版本（每次部署必做）
 
-`index.html` 對 `css/style.css`、`js/core.js`、`js/demo.js`、`js/app.js`、`manifest.webmanifest` 的引用都帶版本字串（目前 `?v=20261214-1`），`manifest.webmanifest` 的 `start_url` 亦然（manifest 目前無 icons 引用；日後新增 icons 時一併帶版本字串）。**每次部署都必須把版本字串換成新值**（例如日期＋當日序號 `?v=20261215-1`），五處引用與 manifest `start_url` 同步更新，否則使用者瀏覽器可能沿用舊快取、看到舊版畫面或新舊檔案混版。
+`index.html` 對 `css/style.css`、`js/core.js`、`js/demo.js`、`js/app.js`、`manifest.webmanifest` 的引用都帶版本字串（目前 `?v=20261214-4`），`manifest.webmanifest` 的 `start_url` 亦然（manifest 目前無 icons 引用；日後新增 icons 時一併帶版本字串）。**每次部署都必須把版本字串換成新值**（例如日期＋當日序號 `?v=20261215-1`），五處引用與 manifest `start_url` 同步更新，否則使用者瀏覽器可能沿用舊快取、看到舊版畫面或新舊檔案混版。
 
 ## 資料政策
 
