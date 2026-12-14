@@ -1,4 +1,4 @@
-/* 台股 AI 智慧選股工作台 V2.0 網頁版 — 深色金融工作台，手機優先 */
+/* 台股條件篩選與研究工具 V2.0 網頁版 — 深色金融工作台，手機優先 */
 :root{
   --bg:#0d1728; --panel:#101f33; --panel2:#102036; --chart:#10223b;
   --line:#2a4a73; --text:#eaf2ff; --muted:#b9cfee;
@@ -88,7 +88,7 @@ td.basisrow{display:none}
 .sc-hist{margin-top:6px;font-size:13.5px;color:var(--muted);white-space:pre-wrap;line-height:1.65}
 .tech-sum{margin:2px 0 4px;line-height:1.6;font-size:14.5px}
 .info-btn{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;margin-left:5px;padding:0;border-radius:50%;border:1px solid var(--line);background:#1b3357;color:var(--muted);font-size:11.5px;line-height:1;cursor:pointer;vertical-align:2px;position:relative}
-.info-btn::after{content:'';position:absolute;inset:-12px} /* 視覺維持 17px，命中區放大到約 41px */
+.info-btn::after{content:'';position:absolute;inset:-13.5px} /* 視覺維持 17px，觸控命中區 44px */
 .info-btn:hover{color:var(--text);background:#24497c}
 /* 營收事件按鈕與四顆風格預設完全同級：同列第五顆、同樣式（.btn.preset），
    出現時按鈕列由 4 欄改 5 欄 */
@@ -297,4 +297,25 @@ dialog td,dialog th{white-space:normal;text-align:left}
   tr.open td.basisrow{display:block}
   td.lvrow{display:none}
   tr.open td.lvrow{display:block}
+}
+
+/* 手機版修正（2026-12-13）：錨點列、失敗備援、待執行淡化、preset 兩欄 */
+.anchor-bar{display:none}
+.load-fallback{display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:13.5px;color:var(--warn);line-height:1.5}
+.load-fallback .btn{min-height:40px}
+.pending-banner{border:1px solid var(--warn);color:var(--warn);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13.5px;line-height:1.5}
+.table-wrap.stale{opacity:.45}
+.preset-btns .btn .p-name,.preset-btns .btn .p-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:900px){
+  #marketLine{display:block}
+  .preset-btns,.preset-btns.has-rev{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .preset-btns .btn{min-width:0}
+  .preset-btns .btn[data-preset="strict"]{order:1}
+  .preset-btns .btn[data-preset="steady"]{order:2}
+  .preset-btns .btn[data-preset="active"]{order:3}
+  .preset-btns .btn[data-preset="rev"]{order:4}
+  .preset-btns .btn[data-preset="all"]{order:5}
+  .anchor-bar{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .anchor-bar button{background:#0b1626;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 2px;font-size:14px;min-height:44px;white-space:nowrap;cursor:pointer}
+  .action-bar.compact .anchor-bar{margin-top:6px}
 }
