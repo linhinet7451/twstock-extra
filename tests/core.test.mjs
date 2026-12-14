@@ -295,5 +295,33 @@ function spikeStock() {
   ok(wRes2.watch[0].reason !== wRes.watch[0].reason, 'watch reasons differ by blocking cause');
 }
 
+// UX 修正包 3：字串／結構斷言（index/app/css 靜態檢查）
+{
+  const fs = require('fs');
+  const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+  ok(idx.includes('id="inpMinTech" min="0" max="100" value="50"') && idx.includes('id="inpMinEntry" min="0" max="100" value="30"'), 'default preset C thresholds 50/30 prefilled');
+  ok(idx.includes('範例條件組 C（門檻低）的條件已預填'), 'guide line defaults to C');
+  ok(app.includes('twstock_preset_default_c_v1'), 'one-time migration to default C');
+  ok(app.includes('約 0 檔符合，可改選範例條件組 C（門檻低）'), 'zero-estimate guide suggests C');
+  ok(app.includes('顯示前 ${state.results.candidates.length} 檔'), 'count wording shows truncation');
+  ok(css.includes('scroll-margin-top:170px'), 'anchor scroll-margin-top');
+  ok(app.includes("`${name}｜${state.results.candidates.length} 檔`"), 'compact title short format');
+  ok(idx.includes('查全市場個股') && idx.includes('在名單內篩選'), 'two search boxes labeled distinctly');
+  ok(css.includes('width:44px;height:44px;min-width:44px;min-height:44px'), 'info button 44x44');
+  ok(!idx.includes('資料載入中，尚未篩選') && !idx.includes('>資料下載中…</div>'), 'single loading line');
+  ok(!idx.includes('<details open class="block b-data">') && idx.includes('進階設定（選用）：Gemini'), 'advanced sections collapsed, Gemini optional');
+  ok(css.includes('.badge.b-ok{background:#22344d'), 'status badge neutral');
+  ok(app.includes('detailSummaryText') && app.includes('價格位於試算區間內'), 'detail two-dimension summary');
+  ok(app.includes('ATR（波動大小）') && app.includes('計入率（實際計入統計的比例）') && app.includes('訊號波次<small>'), 'plain subtitles for jargon');
+  ok(app.includes("r > 0 ? '#ff5252' : '#35c759'") && idx.includes('▲（紅）'), 'Taiwan red-up green-down markers');
+  ok(!app.includes('news.google.com/rss') && app.includes('本站不直接載入新聞內容'), 'news external links only, no RSS fetch');
+  ok(idx.includes('目前免費，收費方案公布時更新'), 'refund annotation');
+  ok(app.includes('尚未執行：條件已填入，下方是舊名單'), 'single pending banner');
+  ok(idx.includes('data-mtab="list"') && css.includes('body[data-mtab="detail"]') && app.includes('function setMobileTab'), 'mobile tab layout H4');
+  ok(app.includes("setMobileTab('detail')") && app.includes("setMobileTab('query')"), 'card click to detail, query error stays in query tab');
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
