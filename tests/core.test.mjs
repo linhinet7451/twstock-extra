@@ -53,7 +53,7 @@ ok(mixedRes.stats.scanned === 3, 'mode date scans majority stocks');
 ok(mixedRes.stats.qualityBad === 1, 'mode date excludes minority ahead stock');
 
 // 歷史訊號（訊號＝目前所選風格的完整符合條件條件，逐日計次＋波數；執行依訊號日狀態分組：
-// 價格接近試算區間/突破試算上緣→訊號日訊號日持有；價格略高於試算區間→5 日內回到價格位置區上緣才買，沒等到不算績效）
+// 價格接近試算區間/高於試算上緣→訊號日持有；價格略高於試算區間→5 日內回到價格位置區上緣才計入，沒等到不算績效）
 // 獨立重算（b29 式逐日 slice+trim+analyze，與 production 的 analyzeWindow 不同實作，互為對照）
 function historyRef(stock, opts = {}) {
   const o = Object.assign({ minTech: 65, minEntry: 45, minAvgAmountM: 10, horizons: [5, 10, 20], periodMode: '自動判斷', costRate: 0.004, slippage: 0.001, waitDays: 5 }, opts);
@@ -289,7 +289,7 @@ function spikeStock() {
   const wRes = core.scan([spikeStock()], { topN: 10, minTech: 0, minAvgAmountM: 0, minEntry: 0, includeETF: false });
   ok(wRes.watch.length === 1 && wRes.candidates.length === 0, 'spike stock lands in watch only');
   ok(wRes.watch[0].reason.includes('價格偏離試算區間較遠'), 'watch reason for 價格偏離均線 mentions 價格偏離試算區間較遠');
-  ok(!wRes.watch[0].reason.includes('技術強勢'), 'watch reason is not the old template');
+  ok(wRes.watch[0].reason.startsWith('成立 '), 'watch reason hits only, no scores');
   const wRes2 = core.scan([spikeStock()], { topN: 10, minTech: 0, minAvgAmountM: 0, minEntry: 99, includeETF: false });
   ok(wRes2.watch.length === 1 && wRes2.watch[0].reason.includes('未達 99'), 'watch reason for low entryScore mentions threshold');
   ok(wRes2.watch[0].reason !== wRes.watch[0].reason, 'watch reasons differ by blocking cause');
@@ -312,7 +312,7 @@ function spikeStock() {
   ok(css.includes('width:44px;height:44px;min-width:44px;min-height:44px'), 'info button 44x44');
   ok(!idx.includes('資料載入中，尚未篩選') && !idx.includes('>資料下載中…</div>'), 'single loading line');
   ok(!idx.includes('<details open class="block b-data">') && idx.includes('Gemini AI 新聞摘要（選用，自備 Key）'), 'advanced sections collapsed, Gemini optional');
-  ok(css.includes('.badge.b-ok{background:#22344d'), 'status badge neutral');
+  ok(css.includes('.status-plain{color:var(--muted);background:none'), 'A9 status neutral grey plain');
   ok(app.includes('detailSummaryText') && app.includes('價格位於試算區間內'), 'detail two-dimension summary');
   ok(app.includes('ATR（波動大小）') && app.includes('計入率（實際計入統計的比例）') && app.includes('訊號波次<small>'), 'plain subtitles for jargon');
   ok(app.includes("r > 0 ? '#ff5252' : '#35c759'") && idx.includes('▲（紅）'), 'Taiwan red-up green-down markers');
@@ -331,11 +331,11 @@ function spikeStock() {
   ok(app.includes('HITS_MAP') && app.includes('7: [50, 30]') && app.includes('9: [65, 45]') && app.includes('11: [75, 60]'), 'hits map anchors match presets');
   ok(idx.includes('id="selAmountTier"') && idx.includes('value="100">1 億元') && idx.includes('value="500">5 億元') && idx.includes('value="2000">20 億元'), 'amount tiers');
   ok(idx.includes('包含 ETF') && idx.includes('id="chkEtf" class="switch"'), 'ETF toggle');
-  ok(idx.includes('條件最多') && idx.includes('最接近參考價') && idx.includes('營收成長最多'), 'plain sort options');
-  ok(idx.includes('id="onbDialog"') && idx.includes('選一組條件') && idx.includes('看哪些股票符合你的條件、為什麼') && idx.includes('用風險試算估區間'), 'onboarding three steps compliance wording');
+  ok(idx.includes('條件最多') && idx.includes('最接近試算區間') && idx.includes('營收成長最多'), 'A4 plain sort options');
+  ok(!idx.includes('id="onbDialog"') && idx.includes('id="consentDialog"') && idx.includes('選一組條件') && idx.includes('看哪些股票符合你的條件、為什麼') && idx.includes('用風險試算估區間') && idx.includes('id="chkConsent"'), 'D1 single consent+onboarding modal');
   ok(idx.includes('id="btnReplayOnb"') && idx.includes('重看新手導覽'), 'onboarding replay in settings');
-  ok(idx.includes('試算前先想好：最多能接受多少跌幅？') && idx.includes('假設持有起點價') && idx.includes('下限幅度') && idx.includes('上緣幅度'), 'risk trial compliance copy');
-  ok(idx.includes('data-qty="1000"') && idx.includes('零股 100 股') && idx.includes('data-riskpreset="5,10"') && idx.includes('data-riskpreset="8,16"') && idx.includes('用個股參考價'), 'risk qty and example presets');
+  ok(idx.includes('試算前先想好：最多能接受多少跌幅？') && idx.includes('起點價（元）') && idx.includes('已帶入現價，可修改') && idx.includes('下限幅度') && idx.includes('上緣幅度'), 'D4 risk trial labels');
+  ok(idx.includes('data-qty="1000"') && idx.includes('零股 100 股') && idx.includes('data-riskpreset="5,10"') && idx.includes('data-riskpreset="8,16"') && idx.includes('帶入個股試算區間'), 'A2 risk qty and example presets');
   ok(idx.includes('匯出 Excel') && idx.includes('匯入 CSV') && idx.includes('檢查資料完整性') && idx.includes('補抓個股歷史') && idx.includes('Gemini AI 新聞摘要（選用，自備 Key）') && idx.includes('我的條件組'), 'settings page tools');
   ok(app.includes("setPendingExec(true)") && app.includes('絕不自動掃描'), 'slider fill-then-execute, no auto scan');
   ok(css.includes('.tabbar{position:fixed') && css.includes('body[data-mtab="settings"]'), 'tabbar and settings view CSS');
@@ -356,9 +356,9 @@ function spikeStock() {
   const byHits = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 0, minEntry: 0, includeETF: true, sortMode: '條件最多' });
   const hc = byHits.allCandidates.map(a => a.hit.length);
   ok(hc.every((v, i) => i === 0 || hc[i - 1] >= v), 'sort 條件最多 descending hit count');
-  const byNear = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 0, minEntry: 0, includeETF: true, sortMode: '最接近參考價' });
+  const byNear = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 0, minEntry: 0, includeETF: true, sortMode: '最接近試算區間' });
   const dp = byNear.allCandidates.map(a => a.strat.distPct);
-  ok(dp.every((v, i) => i === 0 || dp[i - 1] <= v), 'sort 最接近參考價 ascending distance');
+  ok(dp.every((v, i) => i === 0 || dp[i - 1] <= v), 'A4 sort 最接近試算區間 ascending distance');
   const legacy = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 0, minEntry: 0, includeETF: true, sortMode: '技術條件優先' });
   ok(JSON.stringify(legacy.allCandidates.map(a => a.code)) === JSON.stringify(byHits.allCandidates.map(a => a.code)), 'legacy sort name maps to 條件最多');
   // 成交額級距單位：avgAmount20M 為百萬元，1 億 = 100
@@ -366,6 +366,41 @@ function spikeStock() {
   ok([...amt.allCandidates, ...amt.watch].every(a => a.avgAmount20M >= 100), 'amount tier 1億 = 100M gate');
   // ETF 判定
   ok(core.isETF('0050') === true && core.isETF('2330') === false, 'isETF code prefix');
+}
+
+// 修整包 A–D 靜態斷言
+{
+  const fs = require('fs');
+  const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+  const coreSrc = fs.readFileSync(new URL('../js/core.js', import.meta.url), 'utf8');
+  const banned = ['推薦','進場','追價','買進','賣出','目標價','合理價','停損','回檔','強勢','直接買','買之前','突破','參考價','支撐'];
+  ok(banned.every(w => !idx.includes(w) && !app.includes(w) && !coreSrc.includes(w) && !css.includes(w)), 'semantic banned words zero in user surfaces');
+  ok(app.includes('resetToPending') && !app.includes('runScan();});') && !app.includes('loadBackendData(true)'), 'A1 no auto scan on demo/reload');
+  ok(app.includes('依 ATR 推算的範例值') && app.includes("按「計算試算價位」才計算"), 'A2 fill only no auto calc');
+  ok(coreSrc.includes("'高於試算上緣'") && coreSrc.includes('近期低點=') && coreSrc.includes('試算下限：依 ATR 推算'), 'A3/A5 core wording');
+  ok(idx.includes('查看過去訊號後的統計') && !idx.includes('後來漲還是跌'), 'A6 history button');
+  ok(css.includes('.bt-sample{font-size:22px') && app.includes('樣本不足') && css.includes('.small-sample'), 'A7 same size + small sample');
+  const condBlock = idx.slice(idx.indexOf('id="condBlock"'), idx.indexOf('我的條件組'));
+  ok(!condBlock.includes('49.5%') && !condBlock.includes('正報酬率'), 'A8 no perf stats in drawer block');
+  ok(app.includes('示範資料模式') && app.includes('尚未篩選') && app.includes('已篩選 ${state.totalCandidates'), 'B1 single header status');
+  ok(idx.includes('需要 Gemini API Key（選用）') && app.includes('showAIGuidance'), 'B2 AI guidance');
+  ok(app.includes('window.scrollY > 8') && css.includes('.topbar.compact'), 'B3 sticky collapse on scroll start');
+  ok(app.includes('示範模式不支援營收事件') && app.includes('btn.disabled = !usable'), 'B5 rev button visible disabled in demo');
+  ok(app.includes('下限幅度需介於 0–100%') && app.includes('field-error') && css.includes('input.field-error'), 'B6 per-field validation');
+  ok(idx.includes('data-preset="all">不設門檻') && app.includes("label: '不設門檻'"), 'C1 不設門檻');
+  ok(idx.includes('<th>成立項數') && app.includes('成立 ${a.hit.length}/13 項<button') && !idx.includes('<th>技術條件分'), 'C2 list hits only');
+  ok(!app.includes('concl-card') && app.includes('標題列＋一句摘要'), 'C3 detail dedupe');
+  ok(app.includes('我的條件已預填') && !app.includes('我的條件的條件'), 'C4 guide wording');
+  ok(idx.includes('<th>試算上緣一</th>') && app.includes('試算上緣二（進階）'), 'C5 target2 advanced only');
+  ok((idx.match(/kl-legend/g) || []).length === 1 && !idx.includes('color-legend'), 'C7 single kline legend');
+  ok(app.includes("showToast(`已儲存『${name}』`)") && idx.includes('id="toast"'), 'D2 save toast');
+  ok(idx.includes('>接近區間</button>') && css.includes('mask-image:linear-gradient'), 'D3 sort chips short + gradient');
+  ok(!idx.includes('data-tab="tabLog"') && idx.includes('<summary>更新紀錄</summary>'), 'D5 log in advanced tools');
+  ok(css.includes('input,select{min-height:44px}') && css.includes('.switch{width:56px'), 'D6 touch targets 44');
+  const a0 = core.analyze(stocks[0], '自動判斷');
+  ok(a0.strat.basis.includes('近期低點=') && a0.strat.invalid.startsWith('試算下限：依 ATR 推算'), 'A5 basis/invalid runtime');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
