@@ -438,7 +438,7 @@ const idb = {
       r.onerror = () => rej(r.error);
     });
   },
-  async set(k, v) { if (!idb.db) return; return new Promise(res => { const tx = idb.db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = res; }); },
+  async set(k, v) { if (!idb.db) return false; return new Promise(res => { try { const tx = idb.db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(true); tx.onerror = () => res(false); tx.onabort = () => res(false); } catch (e) { res(false); } }); },
   async get(k) { if (!idb.db) return null; return new Promise(res => { const rq = idb.db.transaction('kv').objectStore('kv').get(k); rq.onsuccess = () => res(rq.result ?? null); rq.onerror = () => res(null); }); },
 };
 async function persistReal() { try { await idb.set('realStocks', state.realStocks); } catch (e) { log('匯入資料保存失敗（可能超過瀏覽器儲存上限）：' + e.message); } }
@@ -569,37 +569,49 @@ async function fetchDataJson(path, signal) {
 async function fetchDataGzip(path, onProgress, signal) {
   return withDataBase(base => fetchGzipJson(base + path, onProgress, signal), signal);
 }
+async function fetchDataGzipBytes(path, onProgress, signal) {
+  return withDataBase(base => fetchGzipJsonBytes(base + path, onProgress, signal), signal);
+}
 async function fetchGzipJson(url, onProgress, signal) {
+  return (await fetchGzipJsonBytes(url, onProgress, signal)).json;
+}
+// 下載 gzip 並回傳 {json, buffer}（buffer 供 IndexedDB 快取原封存入）。
+// 逾時改「無活動逾時」：連續 20 秒沒收到任何位元組才中止——舊版固定總逾時 20 秒，
+// 16.6MB 掃描包在慢速 4G 必被砍掉重來、進度永遠卡在低百分比（2026-12-14 實機回報）。
+async function fetchGzipJsonBytes(url, onProgress, signal) {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 20000); // 單次嘗試逾時（16MB 掃描包綽綽有餘），避免連線卡死無限等待
+  let timer = null;
+  const armTimer = () => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), 20000); };
   const onAbort = () => ctrl.abort();
   if (signal) { if (signal.aborted) ctrl.abort(); else signal.addEventListener('abort', onAbort, { once: true }); }
   try {
+    armTimer();
     const resp = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
     if (!resp.ok) { const e = new Error('HTTP ' + resp.status + ' ' + url); e.status = resp.status; throw e; }
     if (typeof DecompressionStream === 'undefined' || !resp.body) {
       throw new Error('瀏覽器不支援 gzip 解壓（DecompressionStream），請更新瀏覽器');
     }
-    let stream = resp.body;
-    if (onProgress) { // 串流計量下載進度：Content-Length 拿不到總長時只報已下載 MB
-      const total = +resp.headers.get('Content-Length') || 0;
-      const reader = stream.getReader();
-      let loaded = 0, lastShown = -1;
-      stream = new ReadableStream({
-        async pull(ctrl2) {
-          const { done, value } = await reader.read();
-          if (done) { ctrl2.close(); return; }
-          loaded += value.byteLength;
-          const pct = total ? Math.floor(loaded / total * 100) : -1;
-          if (pct !== lastShown) { lastShown = pct; onProgress(loaded, total); }
-          ctrl2.enqueue(value);
-        },
-        cancel(r) { reader.cancel(r); },
-      });
+    const total = +resp.headers.get('Content-Length') || 0;
+    const reader = resp.body.getReader();
+    const chunks = []; let loaded = 0, lastShown = -1;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      armTimer(); // 有進度就不算卡死
+      chunks.push(value); loaded += value.byteLength;
+      if (onProgress) {
+        const pct = total ? Math.floor(loaded / total * 100) : Math.floor(loaded / 262144);
+        if (pct !== lastShown) { lastShown = pct; onProgress(loaded, total); }
+      }
     }
-    const pipe = stream.pipeThrough(new DecompressionStream('gzip'));
-    return JSON.parse(await new Response(pipe).text());
+    const buffer = await new Blob(chunks).arrayBuffer();
+    const json = await gunzipJson(buffer);
+    return { json, buffer };
   } finally { clearTimeout(timer); if (signal) signal.removeEventListener('abort', onAbort); }
+}
+async function gunzipJson(buffer) {
+  const pipe = new Blob([buffer]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return JSON.parse(await new Response(pipe).text());
 }
 // ---------- E1 營收事件（月營收年增 > 20% 公布後 20 個交易日內） ----------
 // revenue.json.gz 是可選資料：與後端主資料平行加載，抓不到（404／失敗）就靜默維持
@@ -1210,44 +1222,105 @@ function cancelBackendLoad() {
   state.backendLoading = false;
   const q = $('btnQuery'); if (q) q.disabled = false;
 }
-async function loadBackendData(autoScanAfter) {
+// 掃描包 IndexedDB 快取：存壓縮原檔（16.6MB）而非解析後物件（約 50MB），
+// 二訪先用快取立刻可篩，背景比對 manifest，有新版才下載（盤後資料一天只變一次）。
+const SCAN_CACHE_KEY = 'scanBundleV1';
+async function readScanCache() {
+  try {
+    const c = await Promise.race([idb.get(SCAN_CACHE_KEY), sleepMs(3000).then(() => null)]);
+    if (!c || !c.buffer || !c.updatedAt) return null;
+    const bundle = await gunzipJson(c.buffer);
+    if (!bundle || !Array.isArray(bundle.stocks) || !bundle.stocks.length) return null;
+    return { meta: c, bundle };
+  } catch (e) { return null; }
+}
+function applyBundle(bundle, man) {
+  const backendStocks = bundle.stocks.map(s => rowsToStock(s.c, s.n, s.m, s.r));
+  const csvOnly = state.realStocks.filter(s => !backendStocks.some(b => b.code === s.code));
+  state.realStocks = backendStocks.concat(csvOnly);
+  state.mode = 'real'; backendLoaded = true; state.dataError = false;
+  const fb = $('loadFallback'); if (fb) fb.classList.add('hidden');
+  state.backendUpdatedAt = man.updatedAt; state.backendLatest = man.latestDate;
+  return backendStocks.length;
+}
+async function loadBackendData(autoScanAfter, forceRefresh) {
   const statusEl = $('backendStatus');
   const gen = ++backendGen;
   const ctrl = new AbortController(); backendAbort = ctrl;
   const stale = () => gen !== backendGen || ctrl.signal.aborted;
   state.backendLoading = true;
   $('btnQuery').disabled = true; // 載入完成前鎖查詢，避免命中 IndexedDB 還原的舊資料
+  let cacheApplied = false;
   try {
-    statusEl.textContent = '資料：下載中…';
-    setProgress(5, '資料下載中…');
     loadRevenue(ctrl.signal); // 平行加載營收資料（不 await：它是可選資料，成敗不影響主載入）
     loadRevstate(ctrl.signal); // 平行加載營收歷史序列（同上，可選資料）
-    const man = await fetchDataJson('manifest.json', ctrl.signal);
+    // 1) 快取先行：有快取立刻套用可篩，不等網路
+    const cached = await readScanCache();
     if (stale()) return false;
+    if (cached && state.mode !== 'demo') {
+      const n = applyBundle(cached.bundle, cached.meta);
+      cacheApplied = true;
+      state.backendLoading = false; $('btnQuery').disabled = false;
+      statusEl.textContent = `資料：${cached.meta.scanStocks || n} 檔可掃描｜最新行情 ${cached.meta.latestDate}（本機快取，背景檢查更新中…）`;
+      log(`已載入本機快取資料：${n} 檔，最新 ${cached.meta.latestDate}`);
+      resetToPending('尚未執行：資料已載入，條件已填入，按「執行篩選」產生名單。');
+      setProgress(100, '資料已載入（本機快取），條件已填入，按「執行篩選」產生名單');
+      setTimeout(computePresetCounts, 50);
+    } else {
+      statusEl.textContent = '資料：下載中…';
+      setProgress(5, '資料下載中…');
+    }
+    // 2) 比對線上版本；同版且非強制更新就不用下載 16.6MB
+    let man;
+    try {
+      man = await fetchDataJson('manifest.json', ctrl.signal);
+    } catch (e) {
+      if (cacheApplied) { // 離線／網路失敗但快取可用：維持快取，不報錯
+        statusEl.textContent = `資料：${cached.meta.scanStocks || ''} 檔可掃描｜最新行情 ${cached.meta.latestDate}（本機快取，暫無法檢查更新）`;
+        return true;
+      }
+      throw e;
+    }
+    if (stale()) return cacheApplied;
     if (!man || !man.scanFile) throw new Error('manifest 格式不正確');
-    setProgress(15, '資料下載中… 15%');
-    const bundle = await fetchDataGzip(man.scanFile, (loaded, total) => {
-      if (stale() || state.mode === 'demo') return; // 背景下載進度不覆寫示範／篩選狀態
-      const mb = (loaded / 1048576).toFixed(1);
-      if (total > 0) setProgress(15 + Math.round(loaded / total * 70), `資料下載中… ${Math.round(loaded / total * 100)}%`);
-      else setProgress(50, `資料下載中… ${mb} MB`);
+    if (cacheApplied && !forceRefresh && TWCore.scanCacheFresh(cached.meta, man)) {
+      statusEl.textContent = `資料：${man.scanStocks} 檔可掃描（共 ${man.stockCount} 檔含完整歷史）｜最新行情 ${man.latestDate}｜更新於 ${fmtUpd(man.updatedAt)}（已是最新，本機快取）`;
+      return true;
+    }
+    // 3) 下載新版（首次無快取時擋在進度條；有快取時背景下載、不擋篩選）
+    if (!cacheApplied) setProgress(15, '資料下載中…');
+    const { json: bundle, buffer } = await fetchDataGzipBytes(man.scanFile, (loaded, total) => {
+      if (stale() || state.mode === 'demo') return;
+      const txt = TWCore.downloadProgressText(loaded, total);
+      if (cacheApplied && state.scanDone) { statusEl.textContent = '背景下載新版資料中… ' + txt.replace('資料下載中… ', ''); return; }
+      const pct = total > 0 ? 15 + Math.round(loaded / total * 70) : 50;
+      setProgress(pct, (cacheApplied ? '背景更新資料：' : '') + txt);
     }, ctrl.signal);
-    if (stale() || state.mode === 'demo') return false; // 已切示範：結果不套用
-    const backendStocks = bundle.stocks.map(s => rowsToStock(s.c, s.n, s.m, s.r));
-    const csvOnly = state.realStocks.filter(s => !backendStocks.some(b => b.code === s.code));
-    state.realStocks = backendStocks.concat(csvOnly);
-    state.mode = 'real'; backendLoaded = true; state.dataError = false;
-    { const fb = $('loadFallback'); if (fb) fb.classList.add('hidden'); }
-    state.backendUpdatedAt = man.updatedAt; state.backendLatest = man.latestDate;
+    if (stale() || state.mode === 'demo') return cacheApplied;
+    // 存快取（失敗不影響使用：下次再下載即可）
+    idb.set(SCAN_CACHE_KEY, { updatedAt: man.updatedAt, latestDate: man.latestDate, scanBytes: man.scanBytes || buffer.byteLength, scanStocks: man.scanStocks, stockCount: man.stockCount, buffer, savedAt: Date.now() })
+      .then(ok => log(ok ? '掃描包已存入本機快取，下次開啟免下載' : '掃描包快取存入失敗（儲存空間不足？），不影響本次使用'));
+    if (cacheApplied && state.scanDone) {
+      // 使用者已用舊版篩選：不打斷名單，新版下次開啟生效（或按重新下載）
+      statusEl.textContent = `新版資料已下載（最新行情 ${man.latestDate}），下次開啟生效；或按「重新下載資料」立即套用。`;
+      log(`新版資料已存快取：最新 ${man.latestDate}（本次名單維持舊版）`);
+      return true;
+    }
+    const n = applyBundle(bundle, man);
     statusEl.textContent = `資料：${man.scanStocks} 檔可掃描（共 ${man.stockCount} 檔含完整歷史）｜最新行情 ${man.latestDate}｜更新於 ${fmtUpd(man.updatedAt)}（每日盤後由後端排程自動更新）`;
-    log(`資料載入完成：${backendStocks.length} 檔，最新 ${man.latestDate}`);
+    log(`資料載入完成：${n} 檔，最新 ${man.latestDate}`);
     // A1：資料載入／重新下載只填入條件、回到待執行狀態，絕不自動執行篩選
     resetToPending('尚未執行：資料已載入，條件已填入，按「執行篩選」產生名單。');
     setProgress(100, '資料下載完成，條件已填入，按「執行篩選」產生名單');
     setTimeout(computePresetCounts, 50); // 背景計算各條件組約符合檔數，不擋主流程
     return true;
   } catch (e) {
-    if (stale()) return false; // 已取消（切示範等）：靜默結束，不顯示失敗、不動進度條
+    if (stale()) return cacheApplied; // 已取消（切示範等）：靜默結束
+    if (cacheApplied) { // 背景更新失敗但快取可用
+      statusEl.textContent = `資料：最新行情 ${state.backendLatest}（本機快取，新版下載失敗，稍後再試）`;
+      log('背景更新失敗，維持快取：' + e.message);
+      return true;
+    }
     state.dataError = true;
     statusEl.textContent = '資料下載失敗（網路或伺服器問題），尚未載入。';
     if (state.mode === 'demo') {
@@ -1300,7 +1373,7 @@ async function updateToLatest() {
     const man = await fetchDataJson('manifest.json');
     if (!man || !man.scanFile) throw new Error('資料清單格式不正確');
     const isNewer = !state.backendUpdatedAt || man.updatedAt !== state.backendUpdatedAt;
-    const okLoad = await loadBackendData(false);
+    const okLoad = await loadBackendData(false, true);
     if (!okLoad) throw new Error('資料載入失敗');
     setProgress(100, (isNewer
       ? `已更新到最新資料：行情 ${man.latestDate}、${man.scanStocks} 檔可掃描（更新於 ${fmtUpd(man.updatedAt)}）`

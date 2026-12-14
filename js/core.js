@@ -679,7 +679,23 @@
     return out;
   }
 
-  const api = { sma, ema, tickSize, roundTick, filterBars, computeIndicators, scoreTech, buildStrategy, analyze, scan, historyStats, aggregateBars, isETF, trimBars, SIGNAL_DEFS };
+
+  // ---------- 資料包快取／下載進度（純函式，供 app.js 與測試共用） ----------
+  // 快取是否與線上 manifest 同版：updatedAt 相同且（雙方都有 scanBytes 時）位元組數相同。
+  function scanCacheFresh(cached, manifest) {
+    if (!cached || !manifest || !cached.updatedAt || !manifest.updatedAt) return false;
+    if (cached.updatedAt !== manifest.updatedAt) return false;
+    if (cached.scanBytes && manifest.scanBytes && cached.scanBytes !== manifest.scanBytes) return false;
+    return true;
+  }
+  // 下載進度文字：有總長顯示 MB 與 %，無總長只顯示已下載 MB（不假裝百分比）。
+  function downloadProgressText(loaded, total) {
+    const mb = x => (x / 1048576).toFixed(1);
+    if (total > 0) return `資料下載中… ${mb(loaded)}/${mb(total)} MB（${Math.min(100, Math.floor(loaded / total * 100))}%）`;
+    return `資料下載中… 已下載 ${mb(loaded)} MB`;
+  }
+
+  const api = { sma, ema, tickSize, roundTick, filterBars, computeIndicators, scoreTech, buildStrategy, analyze, scan, historyStats, aggregateBars, isETF, trimBars, SIGNAL_DEFS, scanCacheFresh, downloadProgressText };
   global.TWCore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
