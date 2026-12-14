@@ -295,11 +295,11 @@
       if (a.techScore < o.minTech) { stats.techLow++; continue; }
       const priceOk = a.strat.stop < a.strat.entryLow && a.strat.entryLow < a.strat.target1;
       const ok = a.entryScore >= o.minEntry && a.status !== '條件失效' && a.status !== '價格偏離均線' && priceOk && a.strat.rr >= 1.5; // #138-139
-      if (ok) { a.reason = `技術 ${a.techScore} 分、條件符合度 ${a.entryScore} 分、風報 1:${a.strat.rr.toFixed(2)}，狀態「${a.status}」`; candidates.push(a); }
+      if (ok) { a.reason = `技術 ${a.techScore} 分、條件符合度 ${a.entryScore} 分、試算比例 1:${a.strat.rr.toFixed(2)}，狀態「${a.status}」`; candidates.push(a); }
       else {
         let why;
         if (a.entryScore < o.minEntry) why = `條件符合度 ${a.entryScore} 未達 ${o.minEntry}`;
-        else if (a.strat.rr < 1.5) why = `試算上緣空間不足（風報比 1:${a.strat.rr.toFixed(2)} 未達 1.5）`;
+        else if (a.strat.rr < 1.5) why = `試算上緣空間不足（試算比例 1:${a.strat.rr.toFixed(2)} 未達 1.5）`;
         else if (a.status === '價格偏離均線') why = '價格偏離試算區間較遠';
         else if (a.status === '條件失效') why = '篩選條件已失效';
         else why = `狀態「${a.status}」，現價不在試算區間（範例）內`;
