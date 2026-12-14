@@ -412,7 +412,7 @@ function spikeStock() {
   const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   const manifest = fs.readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8');
   const wf = fs.readFileSync(new URL('../workflow-deploy.yml.txt', import.meta.url), 'utf8');
-  const V = '?v=20261214-1';
+  const V = '?v=20261214-3';
   ok(['css/style.css', 'js/core.js', 'js/demo.js', 'js/app.js', 'manifest.webmanifest'].every(f => idx.includes(f + V)), 'G1 cache-busting version on all assets');
   ok(manifest.includes('./index.html' + V) && !manifest.includes('icons'), 'G1 manifest start_url versioned, no icons');
   ok(readme.includes('每次部署都必須把版本字串換成新值'), 'G1 README bump rule');
@@ -428,6 +428,48 @@ function spikeStock() {
   ok(idx.includes('title="依現價和試算區間的距離排序"') && idx.includes('ⓘ'), 'near-interval sort tooltip');
   ok(readme.includes('FinMind') && readme.includes('TWSE／TPEx') && readme.includes('twstock-ai-data') && readme.includes('15:37') && readme.includes('17:37') && readme.includes('延遲數小時') && readme.includes('示範資料') && readme.includes('CSV'), 'README data policy');
   ok(wf.includes('node tests/core.test.mjs') && wf.indexOf('node tests/core.test.mjs') < wf.indexOf('upload-pages-artifact'), 'workflow test step before deploy');
+}
+
+
+// 付費牆＋Supabase magic-link 登入（20261214-3）
+{
+  const fs = require('fs');
+  const idx = fs.readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../css/style.css', import.meta.url), 'utf8');
+  // 純邏輯抽出實測（LICENSE-PURE 區段）
+  const pure = app.slice(app.indexOf('// LICENSE-PURE-BEGIN'), app.indexOf('// LICENSE-PURE-END'));
+  const lic = new Function(pure + '; return { LICENSE_CONFIG, licenseForEmail, licenseFromRow, freeListSlice };')();
+  ok(lic.LICENSE_CONFIG.supabaseUrl === 'https://poqeoscstzpqhlqsakhf.supabase.co' && lic.LICENSE_CONFIG.supabasePublishableKey.startsWith('sb_publishable_') && !app.includes('service_role'), 'PW supabase url + publishable key only, no service_role');
+  ok(lic.LICENSE_CONFIG.siteUrl === 'https://linhinet7451.github.io/twstock-extra/', 'PW magic-link redirect site url');
+  ok(lic.licenseFromRow({ expires_at: '2027-12-31T00:00:00Z' }, Date.parse('2026-12-14')).paid === true && lic.licenseFromRow({ expires_at: '2027-12-31T00:00:00Z' }).expires === '2027-12-31', 'PW license row future expiry paid');
+  ok(lic.licenseFromRow({ expires_at: '2026-01-01T00:00:00Z' }, Date.parse('2026-12-14')).paid === false, 'PW license row expired not paid');
+  ok(lic.licenseFromRow(null).paid === false && lic.licenseFromRow({}).paid === false && lic.licenseFromRow({ expires_at: 'bad' }).paid === false, 'PW license row missing/bad free');
+  ok(lic.licenseForEmail('demo-paid@example.com', '2026-12-14').paid === true && lic.licenseForEmail('demo-paid@example.com', '2026-12-14').expires === '2027-12-31', 'PW allowlisted email paid with expiry');
+  ok(lic.licenseForEmail('DEMO-PAID@example.com ', '2026-12-14').paid === true, 'PW email normalized');
+  ok(lic.licenseForEmail('demo-paid@example.com', '2028-01-01').paid === false, 'PW expired license not paid');
+  ok(lic.licenseForEmail('someone@example.com', '2026-12-14').paid === false && lic.licenseForEmail(null).paid === false && lic.licenseForEmail('').paid === false, 'PW non-allowlist / no user free');
+  const ten = [1,2,3,4,5,6,7,8,9,10];
+  const sl = lic.freeListSlice(ten, false);
+  ok(sl.rows.join() === '8,9,10' && sl.offset === 7 && sl.locked === 7, 'PW free list last 3 with true rank offset');
+  ok(lic.freeListSlice([1,2,3], false).rows.length === 3 && lic.freeListSlice([1,2], false).locked === 0, 'PW free list <=3 all visible');
+  ok(lic.freeListSlice(ten, true).rows.length === 10 && lic.freeListSlice(ten, true).locked === 0, 'PW paid full list');
+  // UI 表面與 gate 存在
+  ok(idx.includes('id="paywallDialog"') && idx.includes('id="inpLoginEmail"') && idx.includes('id="btnMagicLink"') && idx.includes('寄送登入連結') && idx.includes('購買後提供 Gmail 開通'), 'PW paywall magic-link form + purchase guidance');
+  ok(idx.includes('mock-login hidden') && idx.includes('id="mockLoginBox"') && app.includes('MOCK_MODE') && app.includes('mock=1'), 'PW mock login hidden behind ?mock=1');
+  ok(idx.includes('@supabase/supabase-js@2') && app.includes('signInWithOtp') && app.includes('emailRedirectTo: LICENSE_CONFIG.siteUrl'), 'PW supabase-js CDN + OTP magic link');
+  ok(app.includes("sb.from('licenses')") && app.includes('maybeSingle()') && app.includes('onAuthStateChange') && app.includes('getSession()') && app.includes('sb.auth.signOut()'), 'PW licenses query + session restore + logout');
+  ok(!idx.includes('即將開放') && !app.includes('即將開放') && !idx.includes('btnGoogle'), 'PW no coming-soon / google button copy');
+  ok(idx.includes('id="accountBody"') && idx.includes('帳號與方案') && idx.includes('id="planBadge"') && idx.includes('id="lockedBanner"'), 'PW account section + header badge + locked banner');
+  ok(app.includes('function currentUser()') && app.includes('function isPaid()') && app.includes('function licenseExpiry()') && app.includes('twstock_mock_session'), 'PW license abstraction functions');
+  ok(app.includes('付費版看完整名單（共 ${list.length} 檔）') && app.includes('rankOffset + i + 1'), 'PW locked banner copy + true rank numbers');
+  ok(app.includes("openPaywall('營收事件為付費版功能。')") && app.includes("'付費版功能'"), 'PW rev gate + button sublabel');
+  ok(app.includes("openPaywall('Excel 匯出為付費版功能。')"), 'PW export gate');
+  ok(app.includes('免費版可儲存 1 組我的條件組；付費版不限組數'), 'PW condition-set limit gate');
+  ok(app.includes('持有期間比較表與完整統計明細為付費版功能') && app.includes('營收事件紀錄為付費版功能'), 'PW history detail gates');
+  ok(app.includes('授權到期：') && app.includes('btnSignOut') && app.includes('寄送登入連結') && app.includes('購買後提供 Gmail 開通'), 'PW account expiry + sign out + magic link');
+  ok(css.includes('.locked-banner{') && css.includes('.plan-badge.paid{') && css.includes('.btn-google{'), 'PW styles');
+  ok(!app.includes('最佳') && !idx.includes('最佳') && !app.includes('最強') && !idx.includes('最強'), 'PW no superlative wording');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
