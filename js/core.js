@@ -1,4 +1,4 @@
-/* 台股 AI 股票篩選與研究工具 V2.0（網頁版）核心引擎
+/* 台股條件篩選與研究工具 V2.0（網頁版）核心引擎
  * 技術指標 / 13 項 100 分計分 / 策略價位 / 條件符合度 / 掃描篩選
  * 規則全部由本檔計算；AI（Gemini）只做文字解讀，不得改價位（規格 #12）。
  * 同時支援瀏覽器（window.TWCore）與 Node 測試（module.exports）。 */
@@ -204,7 +204,7 @@
     // 價格位置狀態 (#133-137)
     let status;
     if (close < entryLow - 0.5 * atr) status = '條件失效';
-    else if (close >= entryLow && close <= entryHigh) status = '與條件差距小';
+    else if (close >= entryLow && close <= entryHigh) status = '價格接近試算區間';
     else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '突破試算上緣';
     else if (close > entryHigh + 0.8 * atr) status = '價格偏離均線';
     else status = '價格略高於試算區間';
@@ -329,7 +329,7 @@
   // strat.rr ≥ 1.5、priceOk（stop < entryLow < target1）且 stop > 0。門檻由呼叫端傳入。
   // 計次採逐日：每個訊號日都列入（days＝訊號日總數）；連續訊號日合併為一「波」（waves）。
   // 執行依訊號日狀態分組，照工具當天給使用者的建議模擬持有起點：
-  //   訊號日持有組（狀態「與條件差距小」或「突破試算上緣」）：訊號日收盤持有起點、持有滿天數；
+  //   訊號日持有組（狀態「價格接近試算區間」或「突破試算上緣」）：訊號日收盤持有起點、持有滿天數；
   //     試算上緣/試算下限觸及以訊號日策略價位、持有期間 high/low 判定。
   //   回到區間組（狀態「價格略高於試算區間」）：訊號日不計入，往後 waitDays（預設 5）個交易日內，
   //     第一個收盤 ≤ 訊號日價格位置區上緣（entryHigh）的日子以該日收盤持有起點；沒等到＝未計入
@@ -390,7 +390,7 @@
     const distPct = Math.max(0, close - entryHigh) / entryHigh * 100;
     let status;
     if (close < entryLow - 0.5 * atr) status = '條件失效';
-    else if (close >= entryLow && close <= entryHigh) status = '與條件差距小';
+    else if (close >= entryLow && close <= entryHigh) status = '價格接近試算區間';
     else if (isBreakout && close <= entryHigh + 0.8 * atr) status = '突破試算上緣';
     else if (close > entryHigh + 0.8 * atr) status = '價格偏離均線';
     else status = '價格略高於試算區間';
@@ -604,7 +604,7 @@
             const ba = analyzeWindow(b, buy, o.periodMode);
             record('wait', buy, (ba && ba.strat) || a.strat);
           } else curWave.unfilled++;
-        } else { // 與條件差距小 / 突破試算上緣 → 訊號日持有
+        } else { // 價格接近試算區間 / 突破試算上緣 → 訊號日持有
           out.direct.days++; out.direct.dates.push(b.dates[end]);
           curWave.direct++; curWave.fills.push({ idx: end, sigIdx: end, group: 'direct' });
           record('direct', end, a.strat);
