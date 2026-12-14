@@ -1,5 +1,6 @@
 /* 台股條件篩選與研究工具 V2.0 網頁版 — 深色金融工作台，手機優先 */
 :root{
+  color-scheme:dark;
   --bg:#0d1728; --panel:#101f33; --panel2:#102036; --chart:#10223b;
   --line:#2a4a73; --text:#eaf2ff; --muted:#b9cfee;
   --primary:#2877ce; --up:#ff5252; --down:#35c759; --good:#2dd4bf; --warn:#ffd54f; --stop:#ff8a80;
@@ -15,7 +16,7 @@ h1{font-size:19px;margin:0}
 .status-row{margin-top:6px;font-size:13px;color:var(--muted);display:flex;gap:14px;flex-wrap:wrap}
 .warn{color:var(--warn)} .hidden{display:none!important}
 .summary-row{margin-top:8px;font-size:13.5px;color:var(--muted);line-height:1.55}
-.summary-row b{color:var(--good)}
+.summary-row b{color:var(--text)}
 .sum-comp{margin-top:2px;font-size:13px;color:var(--muted)}
 .sum-comp.warn-line{color:var(--warn)}
 .compact-row{display:none}
@@ -62,7 +63,7 @@ label.check input[type=checkbox]{width:23px;height:23px;flex:0 0 auto;margin:0}
 .scan-row .btn.danger{flex:0 0 140px}
 .badge{display:inline-block;padding:1px 9px;border-radius:999px;font-size:12.5px;border:1px solid var(--line);white-space:nowrap}
 /* 狀態固定色票：與條件差距小＝藍綠、價格略高於試算區間＝黃、突破試算上緣＝紫、價格偏離均線＝灰、條件失效＝紅 */
-.badge.b-ok{background:#0b3d38;color:#2dd4bf;border-color:#147d70}
+.badge.b-ok{background:#22344d;color:var(--muted);border-color:var(--line)}
 .badge.b-wait{background:#57451a;color:#ffd54f;border-color:#8a6d2f}
 .badge.b-info{background:#3a2358;color:#cfa9ff;border-color:#6d4aa0}
 .badge.b-mut{background:#22344d;color:var(--muted)}
@@ -87,9 +88,8 @@ td.basisrow{display:none}
 .sc-why{margin-top:2px;font-size:14px;line-height:1.6}
 .sc-hist{margin-top:6px;font-size:13.5px;color:var(--muted);white-space:pre-wrap;line-height:1.65}
 .tech-sum{margin:2px 0 4px;line-height:1.6;font-size:14.5px}
-.info-btn{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;margin-left:5px;padding:0;border-radius:50%;border:1px solid var(--line);background:#1b3357;color:var(--muted);font-size:11.5px;line-height:1;cursor:pointer;vertical-align:2px;position:relative}
-.info-btn::after{content:'';position:absolute;inset:-13.5px} /* 視覺維持 17px，觸控命中區 44px */
-.info-btn:hover{color:var(--text);background:#24497c}
+.info-btn{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;min-width:44px;min-height:44px;margin:-13px -8px -13px 0;padding:0;border-radius:50%;border:1px solid transparent;background:radial-gradient(circle,#1b3357 0 8px,transparent 9px);color:var(--muted);font-size:12px;line-height:1;cursor:pointer;vertical-align:middle;position:relative;flex:0 0 auto}
+.info-btn:hover{background:radial-gradient(circle,#24497c 0 8px,transparent 9px)}
 /* 營收事件按鈕與四顆風格預設完全同級：同列第五顆、同樣式（.btn.preset），
    出現時按鈕列由 4 欄改 5 欄 */
 .preset-btns.has-rev{grid-template-columns:repeat(5,1fr)}
@@ -122,7 +122,7 @@ tbody tr:nth-child(even){background:#0f1e35}
 tbody tr:nth-child(odd){background:#122642}
 tbody tr.selected{outline:2px solid var(--primary);background:#1a3a66}
 .up{color:var(--up)} .down{color:var(--down)}
-.score-hi{color:var(--good);font-weight:700} .score-mid{color:var(--warn)}
+.score-hi{color:#7cc4ff;font-weight:700} .score-mid{color:var(--warn)}
 td.reason{white-space:normal;min-width:200px;text-align:left;color:var(--muted)}
 td.tg{display:none}
 .rev-sub{font-size:11.5px;color:var(--muted);font-weight:400;white-space:nowrap;margin-top:1px}
@@ -151,13 +151,13 @@ td.tg{display:none}
 .selectable{user-select:text}
 .card a{color:#7cc4ff}
 .log{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;max-height:300px;overflow:auto}
-.entry-txt{color:#7cc4ff}.stop-txt{color:var(--stop)}.target-txt{color:#69f0ae}.status-txt{color:var(--warn);font-weight:700}
+.entry-txt{color:#7cc4ff}.stop-txt{color:var(--warn)}.target-txt{color:#ff8a80}.status-txt{color:var(--warn);font-weight:700}
 .disclaimer{padding:10px 14px 22px;color:var(--muted);font-size:12.5px;line-height:1.6}
 dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;max-width:min(680px,92vw)}
 dialog table{min-width:0}
 dialog td,dialog th{white-space:normal;text-align:left}
-/* 桌面主表格：欄位瘦身（只留排名、代號、名稱、收盤、漲跌幅、技術分、進場適合度、
-   距離進場、狀態、進場區間、風險報酬；其餘欄位在明細頁，手機卡片不受影響）
+/* 桌面主表格：欄位瘦身（只留排行、代號、名稱、收盤、漲跌幅、技術分、條件符合度、
+   差距、狀態、試算區間、試算比例；其餘欄位在明細頁，手機卡片不受影響）
    ＋代號／名稱欄固定，水平捲動時仍能辨識股票 */
 @media (min-width:901px){
   #resultTable{min-width:1020px}
@@ -179,7 +179,7 @@ dialog td,dialog th{white-space:normal;text-align:left}
 /* 手機版：單欄、表格列轉卡片 */
 @media (max-width:900px){
   .topbar{position:static;padding:8px 12px}
-  .subtitle{display:none} /* 頂部瘦身：副標在手機上拿掉，第一屏盡早露出推薦 */
+  .subtitle{display:none} /* 頂部瘦身：副標在手機上拿掉，第一屏盡早露出名單 */
   .status-row{font-size:12px;margin-top:4px}
   .summary-row{margin-top:6px;font-size:12.5px}
   .layout{display:grid;grid-template-columns:minmax(0,1fr);padding:8px}
@@ -193,7 +193,7 @@ dialog td,dialog th{white-space:normal;text-align:left}
   #presetHint{font-size:12px;line-height:1.45}
   .scan-row .btn.big{padding:11px 8px;font-size:15.5px}
   .scan-row .btn.danger{flex:0 0 84px;padding:11px 4px;font-size:14px}
-  /* 滑動後置頂列精簡：只留目前模式＋推薦數＋重新掃描 */
+  /* 滑動後置頂列精簡：只留目前模式＋檔數＋重新掃描 */
   .action-bar{transition:padding .18s ease}
   .action-bar.compact{padding:6px 8px}
   .action-bar.compact .preset-bar,.action-bar.compact .scan-row,.action-bar.compact .progress,.action-bar.compact .prog-msg{display:none}
@@ -218,14 +218,14 @@ dialog td,dialog th{white-space:normal;text-align:left}
   td.x{display:none}
   tr.open td.x{display:flex}
   td.reason{grid-column:1/-1;justify-content:flex-start;min-width:0}
-  td.tg{display:block;grid-column:1/-1;text-align:center;color:var(--good);cursor:pointer;padding:11px 7px;font-size:13px}
+  td.tg{display:block;grid-column:1/-1;text-align:center;color:#7cc4ff;cursor:pointer;padding:11px 7px;font-size:13px}
   /* 依據行：手機卡片全寬一列（在名稱／狀態之後、數字之前）；名稱欄內的桌面小字版隱藏 */
   td.basisrow{display:block;grid-column:1/-1;order:-1;font-size:13.5px;line-height:1.5;color:var(--text);padding:2px 8px}
   .basis-sub{display:none}
   td.tg::before{content:''}
-  /* 卡片上的關鍵價位放大，一眼看到進場／停損／目標 */
-  #resultBody td[data-label="進場區間"],#resultBody td[data-label="停損"],#resultBody td[data-label="目標1 / 目標2"]{font-size:16.5px;font-weight:700}
-  /* 卡片第一層加一整列小字停損・目標一（全寬不折行，高度只多一行） */
+  /* 卡片上的關鍵價位放大 */
+  #resultBody td[data-label="試算區間（範例）"]{font-size:16.5px;font-weight:700}
+  /* 卡片第一層加一整列小字試算下限・試算上緣一（全寬不折行，高度只多一行） */
   td.lvrow{display:block;grid-column:1/-1;font-size:13px;line-height:1.25;padding:1px 8px;color:var(--muted)}
   .table-wrap{max-height:none;border:none}
 }
@@ -261,8 +261,8 @@ dialog td,dialog th{white-space:normal;text-align:left}
 .bt-table tbody tr{display:table-row;background:transparent}
 .bt-table tbody td{display:table-cell;padding:8px 6px;text-align:right;border-top:1px solid #1d3557;white-space:normal;background:transparent}
 .bt-table tbody td::before{content:none}
-.bt-pos{color:#35c759;font-weight:700}
-.bt-neg{color:#ff8a80;font-weight:700}
+.bt-pos{color:#ff5252;font-weight:700}
+.bt-neg{color:#35c759;font-weight:700}
 .bt-detail{margin-top:12px;border:1px solid var(--line);border-radius:10px;background:#0d1a2c}
 .bt-detail summary{cursor:pointer;font-weight:700;font-size:15.5px;padding:11px 12px;list-style:none;display:flex;justify-content:space-between;align-items:center}
 .bt-detail summary::-webkit-details-marker{display:none}
@@ -281,8 +281,8 @@ dialog td,dialog th{white-space:normal;text-align:left}
 .kl-info{white-space:pre-line;font-size:14px;line-height:1.65;margin-top:8px;min-height:52px}
 .kl-legend{color:var(--muted);font-size:12.5px;line-height:1.6;margin:0 0 6px}
 .kl-dot{display:inline-block;box-sizing:border-box;width:9px;height:9px;border-radius:50%;vertical-align:-1px;margin:0 1px}
-.kl-dot.win{background:#35c759}
-.kl-dot.loss{background:#ff5252}
+.kl-dot.win{background:#ff5252}
+.kl-dot.loss{background:#35c759}
 .kl-dot.none{background:transparent;border:1.6px solid #9db8d8}
 
 .query-error{color:#ff8a80;font-size:13.5px;margin-top:6px;line-height:1.5}
@@ -319,3 +319,66 @@ dialog td,dialog th{white-space:normal;text-align:left}
   .anchor-bar button{background:#0b1626;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px 2px;font-size:14px;min-height:44px;white-space:nowrap;cursor:pointer}
   .action-bar.compact .anchor-bar{margin-top:6px}
 }
+
+/* ===== UX 修正包 3 ===== */
+/* H5 錨點落點不被黏性列遮住 */
+#listWrap,.query-bar,#detailTabs,#riskCalc,#strategyCard{scroll-margin-top:170px}
+/* M3 兩個搜尋框標籤 */
+.search-label{flex:0 0 auto;font-size:13px;font-weight:700;color:var(--text);white-space:nowrap}
+.th-sub{display:block;font-size:10.5px;font-weight:400;color:var(--muted);white-space:normal;line-height:1.3}
+.chart-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);line-height:1.5;margin:6px 0 4px}
+.chart-legend .lg-item{white-space:nowrap}
+.chart-legend .lg-sw{display:inline-block;width:14px;border-top:2px dashed currentColor;vertical-align:middle;margin-right:4px}
+.detail-summary{font-size:14.5px;line-height:1.6;margin:8px 0 2px;color:var(--text)}
+.kv-sub{display:block;font-size:11px;color:var(--muted);font-weight:400}
+.bt-stat-label small{display:block;font-size:11px;color:var(--muted)}
+.secondary-btn{background:#16283f;color:var(--muted);border-color:#22344d}
+.refund-note{font-size:12px;color:var(--muted);align-self:center}
+/* M5 桌面表格：固定欄寬、全欄在容器內（試算區間／試算比例不被切） */
+@media (min-width:901px){
+  #resultTable{table-layout:fixed;width:100%;min-width:0;font-size:12.5px}
+  #resultTable th,#resultTable td{padding:7px 5px;overflow:hidden}
+  #resultTable thead th{white-space:normal;line-height:1.35;vertical-align:middle}
+  #resultTable th:nth-child(1),#resultTable td:nth-child(1){width:38px}
+  #resultTable th:nth-child(2),#resultTable td:nth-child(2){width:58px;min-width:58px}
+  #resultTable th:nth-child(3),#resultTable td:nth-child(3){width:148px;left:58px;white-space:normal}
+  #resultTable th:nth-child(6),#resultTable td:nth-child(6){width:64px}
+  #resultTable th:nth-child(8),#resultTable td:nth-child(8){width:70px}
+  #resultTable th:nth-child(9),#resultTable td:nth-child(9){width:102px}
+  #resultTable th:nth-child(10),#resultTable td:nth-child(10){width:102px}
+  #resultTable th:nth-child(11),#resultTable td:nth-child(11){width:80px}
+  #resultTable th:nth-child(12),#resultTable td:nth-child(12){width:126px}
+  #resultTable th:nth-child(15),#resultTable td:nth-child(15){width:118px}
+  #resultTable th:nth-child(18),#resultTable td:nth-child(18){width:78px}
+  #resultTable .badge{font-size:11.5px;padding:1px 5px}
+  .basis-sub{word-break:break-word}
+}
+/* H4 手機分頁（≤768px）：名單／查詢／明細／試算，取代長捲動；桌面不受影響 */
+@media (max-width:768px){
+  .anchor-bar button.active{background:var(--primary);color:#fff;border-color:var(--primary);font-weight:700}
+  body[data-mtab="list"] .query-bar,body[data-mtab="list"] #queryError,
+  body[data-mtab="list"] #detailTabs,body[data-mtab="list"] #moreTabs,
+  body[data-mtab="list"] .tab-page,body[data-mtab="list"] aside.left{display:none!important}
+  body[data-mtab="query"] .filter-bar,body[data-mtab="query"] #revLine,
+  body[data-mtab="query"] #emptyHint,body[data-mtab="query"] #pendingBanner,
+  body[data-mtab="query"] #listWrap,body[data-mtab="query"] #detailTabs,
+  body[data-mtab="query"] #moreTabs,body[data-mtab="query"] .tab-page{display:none!important}
+  body[data-mtab="detail"] .query-bar,body[data-mtab="detail"] #queryError,
+  body[data-mtab="detail"] .filter-bar,body[data-mtab="detail"] #revLine,
+  body[data-mtab="detail"] #emptyHint,body[data-mtab="detail"] #pendingBanner,
+  body[data-mtab="detail"] #listWrap,body[data-mtab="detail"] aside.left,
+  body[data-mtab="detail"] #riskCalc{display:none!important}
+  body[data-mtab="risk"] .query-bar,body[data-mtab="risk"] #queryError,
+  body[data-mtab="risk"] .filter-bar,body[data-mtab="risk"] #revLine,
+  body[data-mtab="risk"] #emptyHint,body[data-mtab="risk"] #pendingBanner,
+  body[data-mtab="risk"] #listWrap,body[data-mtab="risk"] aside.left,
+  body[data-mtab="risk"] #detailTabs,body[data-mtab="risk"] #moreTabs,
+  body[data-mtab="risk"] .tab-page{display:none!important}
+  body[data-mtab="risk"] #tabStrategy{display:block!important}
+  body[data-mtab="risk"] #strategyCard,body[data-mtab="risk"] #chart,
+  body[data-mtab="risk"] #chartLegend{display:none!important}
+  .search-label{flex:0 0 100%}
+}
+
+@media (min-width:901px){ .rev-sub{white-space:normal;word-break:break-word} }
+@media (max-width:900px){ tbody td.skeleton{grid-column:1/-1} }
