@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0d1728">
 <title>台股條件篩選與研究工具 V2.0｜網頁版</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="css/style.css">
+<link rel="manifest" href="manifest.webmanifest?v=20261214-1">
+<link rel="stylesheet" href="css/style.css?v=20261214-1">
 <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js" defer></script>
 </head>
 <body data-mtab="list">
@@ -20,7 +20,7 @@
     <span id="dataStatus">資料載入中…</span>
     <span id="staleWarn" class="warn hidden">⚠ 行情可能過期（最新日期距今達 5 天）</span>
   </div>
-  <div class="summary-row" id="scanSummary"><span id="sumLine">尚未篩選</span><div id="sumComp" class="sum-comp hidden"></div></div>
+  <div class="summary-row hidden" id="scanSummary"><span id="sumLine"></span><div id="sumComp" class="sum-comp hidden"></div></div>
 </header>
 
 <div class="steps-bar">① 選一組條件　② 看哪些股票符合你的條件、為什麼　③ 用風險試算估區間</div>
@@ -83,11 +83,13 @@
               <select id="selPeriod"><option>自動判斷</option><option value="短線">統計持有 3～15 個交易日</option><option value="中線">統計持有 3～8 週</option><option value="中長線">統計持有 3～8 週（中長）</option><option value="長線">統計持有 1～6 個月</option></select></label>
           </div>
         </details>
+        <div id="revParams" class="hidden">
         <p class="hint rev-set-h">營收事件設定</p>
         <label>事件分層（事件後幾日內算前段，1～19 日，範例 10）<input type="number" id="inpRevTier" min="1" max="19" step="1" value="10"></label>
         <label>年增門檻 %（你的條件，範例 20）<input type="number" id="inpRevYoy" min="0" max="200" step="1" value="20"></label>
         <label>事件窗交易日（你的條件，範例 20，上限 20）<input type="number" id="inpRevWindow" min="1" max="20" step="1" value="20"></label>
         <p class="hint">分層日之後到事件窗內的事件列在「營收事件（後段）」。營收事件的歷史統計見「歷史表現」分頁；過去績效不代表未來。</p>
+        </div>
         <button id="btnExplain" class="btn">查看技術條件分／條件符合度計算說明</button>
       </div>
     </details>
@@ -155,7 +157,7 @@
     <div class="sort-chips" id="sortChips" role="group" aria-label="名單排序">
       <button type="button" data-sortplain="綜合模式" aria-pressed="true" title="綜合模式">綜合</button>
       <button type="button" data-sortplain="條件最多" aria-pressed="false" title="條件最多">條件最多</button>
-      <button type="button" data-sortplain="最接近試算區間" aria-pressed="false" title="最接近試算區間">接近區間</button>
+      <button type="button" data-sortplain="最接近試算區間" aria-pressed="false" title="依現價和試算區間的距離排序" aria-label="接近區間：依現價和試算區間的距離排序">接近區間 <span aria-hidden="true">ⓘ</span></button>
       <button type="button" data-sortplain="營收成長最多" aria-pressed="false" title="營收成長最多">營收成長</button>
     </div>
     <div class="toolbar filter-bar">
@@ -317,7 +319,7 @@
     <li><span class="onb-n">3</span><div><b>用風險試算估區間</b><div class="hint">輸入起點價與你能接受的下限／上緣幅度，估算對應價位與金額變化。</div></div></li>
   </ol>
   <div class="onb-notice">這是<b>篩選與研究工具，不是投資建議</b>。本工具是使用者自訂條件的股票篩選與研究工具；畫面上的名單是你設定的條件篩選結果，不構成投資分析意見或推介建議，歷史統計與過去績效不代表未來，資料為盤後資料。投資決策請自行判斷並承擔風險。</div>
-  <label class="check"><input type="checkbox" id="chkConsent"> 我已閱讀並同意以上說明與服務條款</label>
+  <label class="check consent-check"><span class="consent-box"><input type="checkbox" id="chkConsent"></span><span>我已閱讀並同意以上說明與服務條款</span></label>
   <button class="btn primary big" id="btnConsent" disabled>開始使用</button>
 </dialog>
 
@@ -326,8 +328,8 @@
   <div id="termsBody" class="card selectable"></div>
   <button class="btn" onclick="document.getElementById('termsDialog').close()">關閉</button>
 </dialog>
-<script src="js/core.js"></script>
-<script src="js/demo.js"></script>
-<script src="js/app.js"></script>
+<script src="js/core.js?v=20261214-1"></script>
+<script src="js/demo.js?v=20261214-1"></script>
+<script src="js/app.js?v=20261214-1"></script>
 </body>
 </html>
