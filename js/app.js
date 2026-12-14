@@ -63,6 +63,201 @@ function showToast(msg) {
   el.textContent = msg; el.classList.remove('hidden');
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
+
+// ---------- 帳號與付費方案（Supabase Auth magic link＋licenses 授權表） ----------
+// 登入：Email magic link（signInWithOtp）；授權：查 licenses 表自己那列（RLS read-own），
+// expires_at > now ＝付費版。publishable key 為公開金鑰，可放前端；後端管理金鑰絕不進前端。
+// 前端 isPaid() 只是 UI 顯示層，資料包本身公開，擋的是一般使用者與連結轉傳。
+// ?mock=1 時走本機 mock 登入（測試用），正式 UI 不顯示 mock 入口。
+// LICENSE-PURE-BEGIN
+const LICENSE_CONFIG = {
+  supabaseUrl: 'https://poqeoscstzpqhlqsakhf.supabase.co',
+  supabasePublishableKey: 'sb_publishable_LyUqU8w7W_B_wbNY8wf2BQ_hunaNEPA',
+  siteUrl: 'https://linhinet7451.github.io/twstock-extra/',
+  // ?mock=1 測試用授權名單：email 在名單內且未到期＝付費版。
+  mockAllowlist: { 'demo-paid@example.com': { expires: '2027-12-31' } },
+};
+function licenseTodayStr() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+function licenseForEmail(email, today) {
+  if (!email) return { paid: false, expires: null };
+  const entry = LICENSE_CONFIG.mockAllowlist[String(email).trim().toLowerCase()];
+  if (!entry) return { paid: false, expires: null };
+  return { paid: entry.expires >= (today || licenseTodayStr()), expires: entry.expires };
+}
+// licenses 表一列 → 授權狀態：expires_at（ISO 時間）晚於 now 才算付費版
+function licenseFromRow(row, nowMs) {
+  if (!row || !row.expires_at) return { paid: false, expires: null };
+  const t = Date.parse(row.expires_at);
+  if (isNaN(t)) return { paid: false, expires: null };
+  return { paid: t > (nowMs || Date.now()), expires: String(row.expires_at).slice(0, 10) };
+}
+// 免費版名單顯示範圍：只顯示排行最後 3 檔（排行數字維持真實名次）；總數 ≤3 全顯示
+function freeListSlice(list, paid) {
+  if (paid || list.length <= 3) return { rows: list, offset: 0, locked: 0 };
+  return { rows: list.slice(-3), offset: list.length - 3, locked: list.length - 3 };
+}
+// LICENSE-PURE-END
+const MOCK_SESSION_KEY = 'twstock_mock_session';
+const MOCK_MODE = /(?:^|[?&])mock=1(?:&|$)/.test(location.search);
+let sbClient = null;      // Supabase client（CDN 載入後建立）
+let authUser = null;      // { email } | null（真實 session）
+let authLicense = { paid: false, expires: null };
+function supabaseClient() {
+  if (sbClient) return sbClient;
+  if (window.supabase && window.supabase.createClient) {
+    sbClient = window.supabase.createClient(LICENSE_CONFIG.supabaseUrl, LICENSE_CONFIG.supabasePublishableKey);
+  }
+  return sbClient;
+}
+function mockUser() {
+  try { const d = JSON.parse(localStorage.getItem(MOCK_SESSION_KEY) || 'null'); return d && d.email ? { email: d.email } : null; }
+  catch (e) { return null; }
+}
+function currentUser() { return MOCK_MODE ? mockUser() : authUser; }
+function isPaid() {
+  const u = currentUser(); if (!u) return false;
+  return MOCK_MODE ? licenseForEmail(u.email).paid : authLicense.paid;
+}
+function licenseExpiry() {
+  const u = currentUser(); if (!u) return null;
+  return MOCK_MODE ? licenseForEmail(u.email).expires : authLicense.expires;
+}
+// 查自己的授權列（RLS 只允許讀自己 email 那列）
+async function fetchLicense(email) {
+  const sb = supabaseClient();
+  if (!sb || !email) { authLicense = { paid: false, expires: null }; return authLicense; }
+  try {
+    const { data, error } = await sb.from('licenses').select('email,expires_at').eq('email', email).maybeSingle();
+    authLicense = error ? { paid: false, expires: null } : licenseFromRow(data);
+  } catch (e) { authLicense = { paid: false, expires: null }; }
+  return authLicense;
+}
+async function applySession(session) {
+  const email = session && session.user && session.user.email ? String(session.user.email).toLowerCase() : null;
+  const changed = (authUser && authUser.email) !== email;
+  authUser = email ? { email } : null;
+  if (email) await fetchLicense(email); else authLicense = { paid: false, expires: null };
+  if (changed) onAuthChanged(); else syncAccountUI();
+}
+async function initAuth() {
+  if (MOCK_MODE) { const b = $('mockLoginBox'); if (b) b.classList.remove('hidden'); syncAccountUI(); return; }
+  const sb = supabaseClient();
+  if (!sb) { syncAccountUI(); return; } // CDN 載入失敗：維持免費版，不擋主流程
+  // magic link 回跳帶 #access_token=...：supabase-js 預設 detectSessionInUrl 會自動吃掉並建立 session
+  sb.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN' && location.hash.includes('access_token')) {
+      history.replaceState(null, '', location.pathname + location.search);
+      showToast('登入成功');
+    }
+    applySession(session);
+  });
+  try { const { data } = await sb.auth.getSession(); await applySession(data && data.session); }
+  catch (e) { syncAccountUI(); }
+}
+// 寄 magic link 登入信（不需密碼，點信中連結回站即登入）
+async function sendMagicLink(email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { showToast('請輸入有效的 email'); return false; }
+  const sb = supabaseClient();
+  if (!sb) { showToast('登入服務載入失敗，請重新整理後再試'); return false; }
+  try {
+    const { error } = await sb.auth.signInWithOtp({ email: e, options: { emailRedirectTo: LICENSE_CONFIG.siteUrl } });
+    if (error) { showToast('寄送失敗：' + error.message); return false; }
+  } catch (err) { showToast('寄送失敗，請稍後再試'); return false; }
+  showToast(`登入連結已寄到 ${e}，點信中連結即可登入`);
+  return true;
+}
+function loginFormHtml(inputId, btnId) {
+  return `<label>Email<input type="email" id="${inputId}" placeholder="you@gmail.com" autocomplete="email"></label>`
+    + `<button type="button" class="btn primary" id="${btnId}">寄送登入連結</button>`
+    + `<p class="hint">免密碼登入：輸入購買時提供的 Gmail，我們寄一封登入連結到信箱，點連結即登入。購買後提供 Gmail 開通付費版。</p>`;
+}
+function bindLoginForm(inputId, btnId) {
+  const b = $(btnId), inp = $(inputId);
+  if (b) b.addEventListener('click', () => sendMagicLink(inp && inp.value));
+  if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') sendMagicLink(inp.value); });
+}
+// 設定頁帳號區＋表頭方案徽章：依登入狀態重繪
+function syncAccountUI() {
+  const u = currentUser(), paid = isPaid(), exp = licenseExpiry();
+  const badge = $('planBadge');
+  if (badge) { badge.textContent = paid ? '付費版' : '免費版'; badge.classList.toggle('paid', paid); }
+  const box = $('accountBody'); if (!box) return;
+  if (!u) {
+    box.innerHTML = `<p class="hint">目前為免費版：名單顯示排行最後 3 檔。登入後可查看方案狀態。</p>`
+      + loginFormHtml('inpAccountEmail', 'btnAccountLogin');
+  } else {
+    box.innerHTML = `<div class="account-row"><span class="account-email">${escapeHtml(u.email)}</span>`
+      + `<span class="plan-chip${paid ? ' paid' : ''}">${paid ? '付費版' : '免費版'}</span></div>`
+      + (paid && exp ? `<p class="hint">授權到期：${exp}</p>` : '')
+      + (!paid ? `<p class="hint">尚未開通付費版。購買後提供 Gmail 開通，開通後重新登入即可使用。</p>` : '')
+      + `<button type="button" class="btn small" id="btnSignOut">登出</button>`;
+  }
+  bindLoginForm('inpAccountEmail', 'btnAccountLogin');
+  const so = $('btnSignOut'); if (so) so.addEventListener('click', signOut);
+  const pu = $('paywallUser');
+  if (pu) pu.textContent = u ? `目前登入：${u.email}（${paid ? '付費版' : '免費版'}${paid && exp ? `，授權到期：${exp}` : ''}）` : '';
+}
+// 付費牆／登入 modal（所有付費功能共用同一顆）
+function openPaywall(msg) {
+  const m = $('paywallMsg');
+  if (m) { m.textContent = msg || ''; m.classList.toggle('hidden', !msg); }
+  syncAccountUI();
+  const d = $('paywallDialog');
+  if (d && d.showModal && !d.open) d.showModal();
+}
+function mockSignIn(email) {
+  const e = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) { showToast('請輸入有效的 email'); return false; }
+  try { localStorage.setItem(MOCK_SESSION_KEY, JSON.stringify({ email: e })); } catch (err) { /* 隱私模式寫入失敗時僅本次瀏覽有效 */ }
+  const d = $('paywallDialog'); if (d && d.open) d.close();
+  onAuthChanged();
+  showToast(`已登入：${e}（${isPaid() ? '付費版' : '免費版'}）`);
+  return true;
+}
+async function signOut() {
+  if (MOCK_MODE) {
+    try { localStorage.removeItem(MOCK_SESSION_KEY); } catch (e) { /* 同上 */ }
+    onAuthChanged();
+  } else {
+    const sb = supabaseClient();
+    if (sb) { try { await sb.auth.signOut(); } catch (e) { /* 網路失敗仍清本機狀態 */ } }
+    authUser = null; authLicense = { paid: false, expires: null };
+    onAuthChanged();
+  }
+  showToast('已登出，目前為免費版');
+}
+// 登入狀態改變後：帳號區、名單顯示範圍、歷史明細一起收斂；免費版不得停留在營收檢視
+function onAuthChanged() {
+  syncAccountUI();
+  if (!isPaid() && typeof revView === 'function' && revView()) {
+    setListOptions('preset', 'candidates');
+    state.revArmed = false; state.revHistShown = false;
+    syncModeUI();
+  }
+  renderList();
+  if (state.selected && state.selected._history && !revActive()) renderHistory(state.selected);
+  if (state.selected && !revActive()) renderRevHist(state.selected);
+}
+function initLicenseUI() {
+  syncAccountUI();
+  initAuth();
+  const badge = $('planBadge'); if (badge) badge.addEventListener('click', () => openPaywall(''));
+  bindLoginForm('inpLoginEmail', 'btnMagicLink');
+  const ml = $('btnMockLogin');
+  if (ml) ml.addEventListener('click', () => mockSignIn($('inpMockEmail').value));
+  const inp = $('inpMockEmail');
+  if (inp) inp.addEventListener('keydown', e => { if (e.key === 'Enter') mockSignIn(inp.value); });
+  const cl = $('btnPaywallClose');
+  if (cl) cl.addEventListener('click', () => { const d = $('paywallDialog'); if (d && d.open) d.close(); });
+  document.addEventListener('click', e => {
+    const b = e.target && e.target.closest ? e.target.closest('[data-paywall]') : null;
+    if (b) openPaywall(b.getAttribute('data-paywall'));
+  });
+}
 function fmtUpd(iso) { const d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false }); }
 function setBusy(b) {
   state.busy = b;
@@ -755,6 +950,10 @@ async function renderRevHist(a) {
   const el = $('revHistResult'); if (!el) return;
   if (!a || a.isDemo || state.mode !== 'real' || !state.revSeries) { el.classList.add('hidden'); return; }
   el.classList.remove('hidden');
+  if (!isPaid()) {
+    el.innerHTML = '<div class="bt-title">營收事件紀錄</div><div class="locked-note">🔒 營收事件紀錄為付費版功能。<button type="button" class="btn small primary" data-paywall="營收事件為付費版功能。">登入／升級</button></div>';
+    return;
+  }
   const series = state.revSeries.get(a.code);
   if (!series) {
     el.innerHTML = '<div class="bt-title">營收事件紀錄</div><div class="rh-note">這檔股票的月營收資料尚未補齊（營收資料逐日累積涵蓋中），暫時無法列出事件紀錄。</div>';
@@ -923,6 +1122,7 @@ function ensureRevButton() {
   btn.innerHTML = '<span class="p-name">營收事件</span><span class="p-sub">填入條件</span>';
   btn.addEventListener('click', () => {
     if (!state.revenue || state.mode !== 'real') return;
+    if (!isPaid()) { openPaywall('營收事件為付費版功能。'); return; }
     if (state.busy) return noteBusy();
     if (revActive()) return; // 已在營收模式：名單已產生，不重複動作
     // 與範例條件組一致：只填入條件、不自動產生名單，按「執行篩選」才出名單（合規＋流程一致）
@@ -942,6 +1142,7 @@ function ensureRevButton() {
 // 說明改營收定義、摘要改「載入中」、已建立的名單先即時呈現（不殘留預設名單）；
 // 之後才以掃描式進度回饋重建名單，完成後摘要定版。任何時間點畫面不得雙亮。
 async function enterRevMode(target) {
+  if (!isPaid()) { openPaywall('營收事件為付費版功能。'); return; }
   state.revArmed = false; setPendingExec(false);
   $('inpFilter').value = ''; // 進入營收模式時清空名單關鍵字（同 applyPreset，避免殘留關鍵字造成空名單）
   setListOptions('rev', target === 'revwatch' ? 'revwatch' : 'rev'); // 下拉同步換成營收模式專屬選項（只有符合條件／觀察兩項）
@@ -987,6 +1188,7 @@ function syncRevButton() {
   const sub = state.mode === 'demo' ? '示範模式不支援營收事件'
     : !state.revenue ? '營收資料載入中'
     : state.revLoading ? '載入中…'
+    : !isPaid() ? '付費版功能'
     : revView() ? (revTierDays() !== 10 ? '✓ 使用中（分層自訂）' : '✓ 使用中')
     : state.revArmed ? '已填入，按執行篩選' : '填入條件';
   btn.innerHTML = `<span class="p-name">營收事件</span><span class="p-sub">${sub}</span>`;
@@ -1277,17 +1479,39 @@ function renderList() {
   // （fullList），state.results 與 currentList 本身不截斷。topN >= 總數時 list 即 fullList。
   let list = fullList;
   const listKind = $('selList').value;
-  if (listKind === 'rev' || listKind === 'revwatch') {
+  const isRevKind = listKind === 'rev' || listKind === 'revwatch';
+  if (isRevKind) {
     const topN = scanOpts().topN;
     if (fullList.length > topN) list = fullList.slice(0, topN);
   }
+  // 付費牆（顯示層）：免費版名單只顯示排行最後 3 檔、排行維持真實名次；
+  // 營收事件整體為付費版功能，免費版不顯示名單（正常流程在營收鈕就擋下，這裡是登出後的收斂保險）。
+  const paidNow = isPaid();
+  let displayRows = list, rankOffset = 0;
+  const lockedBanner = $('lockedBanner');
+  if (!paidNow && isRevKind) {
+    displayRows = [];
+    if (lockedBanner) {
+      lockedBanner.innerHTML = '🔒 營收事件為付費版功能<button type="button" class="btn small primary" data-paywall="營收事件為付費版功能。">登入／升級</button>';
+      lockedBanner.classList.remove('hidden');
+    }
+  } else if (!paidNow) {
+    const sl = freeListSlice(list, false);
+    displayRows = sl.rows; rankOffset = sl.offset;
+    if (lockedBanner) {
+      if (sl.locked > 0) {
+        lockedBanner.innerHTML = `🔒 付費版看完整名單（共 ${list.length} 檔）・目前顯示排行第 ${rankOffset + 1}–${list.length} 檔<button type="button" class="btn small primary" data-paywall="免費版名單顯示排行最後 3 檔；付費版顯示完整名單。">登入／升級</button>`;
+        lockedBanner.classList.remove('hidden');
+      } else lockedBanner.classList.add('hidden');
+    }
+  } else if (lockedBanner) lockedBanner.classList.add('hidden');
   const body = $('resultBody');
   body.innerHTML = '';
-  list.forEach((a, i) => {
+  displayRows.forEach((a, i) => {
     const tr = document.createElement('tr');
     if (state.selected && state.selected.code === a.code) tr.className = 'selected';
     const cells = [
-      ['排行', i + 1], ['代號', a.code], ['名稱', `${a.name}${revTextHtml(a)}<div class="basis-sub">${escapeHtml(basisText(a))}</div>`], ['市場', a.market], ['最新日期', a.date],
+      ['排行', rankOffset + i + 1], ['代號', a.code], ['名稱', `<span class="rank-m">排行 ${rankOffset + i + 1}</span>${a.name}${revTextHtml(a)}<div class="basis-sub">${escapeHtml(basisText(a))}</div>`], ['市場', a.market], ['最新日期', a.date],
       ['收盤', fmt(a.close)], ['當日漲跌', `<span class="${a.change > 0 ? 'up' : a.change < 0 ? 'down' : ''}">${a.change > 0 ? '▲ ' : a.change < 0 ? '▼ ' : ''}${fmtSign(a.change)}</span>`],
       ['漲跌幅', `<span class="${a.changePct > 0 ? 'up' : a.changePct < 0 ? 'down' : ''}">${a.changePct > 0 ? '▲ ' : a.changePct < 0 ? '▼ ' : ''}${fmtSign(a.changePct)}%</span>`],
       ['成立', `成立 ${a.hit.length}/13 項<button type="button" class="info-btn" data-explain title="技術條件分 ${a.techScore}/100；條件符合度 ${a.entryScore}/100（個股明細查看）" aria-label="技術條件分與條件符合度說明">ⓘ</button>`],
@@ -1300,7 +1524,7 @@ function renderList() {
     const bs = document.createElement('td'); // 手機卡第一層依據行（全寬、排在卡片最上方；桌面隱藏，桌面版依據在名稱欄下方）
     // 注意：只能 append 在列尾——插進中間會位移桌面表格 nth-child 欄位規則
     bs.className = 'basisrow';
-    bs.textContent = basisText(a);
+    bs.textContent = `排行 ${rankOffset + i + 1}・${basisText(a)}`; // 手機卡也標真實排行（免費版只顯示最後 3 檔時名次不重編）
     tr.appendChild(bs);
     const lv = document.createElement('td'); // 手機卡第一層一小列：試算下限・試算上緣一（桌面隱藏，表格已有專欄）
     lv.className = 'lvrow';
@@ -1373,8 +1597,8 @@ function renderList() {
   } else empty.classList.add('hidden');
   if (revView()) updateRevLine(fullList.length, list.length); // 營收標頭計數：篩選後檔數＋實際渲染檔數（顯示檔數截斷）
   updateCompactInfo();
-  if (list.length && (!state.selected || !fullList.some(a => a.code === state.selected.code))) selectAnalysis(list[0], false);
-  else if (list.length && state.selected) selectAnalysis(state.selected, false);
+  if (displayRows.length && (!state.selected || !displayRows.some(a => a.code === state.selected.code))) selectAnalysis(displayRows[0], false);
+  else if (displayRows.length && state.selected) selectAnalysis(state.selected, false);
   else if (!list.length && state.selected && !state.results.custom.some(a => a.code === state.selected.code)) {
     // 名單被篩到空：明細區標示未選取，不留舊股票明細造成誤讀（個股查詢結果除外）
     state.selected = null; state.selectedStock = null;
@@ -1844,6 +2068,7 @@ const cmpCls = (h.direct.days ? 1 : 0) + (h.wait.signalDays ? 1 : 0) === 1 ? 'bt
 const chips = hs.map(k => `<button type="button" class="bt-chip${k === selH ? ' active' : ''}" data-h="${k}">${k} 天</button>`).join('');
 const cell = (g, k) => { const s = h[g][k]; if (!s || !s.count) return '<td>—</td>'; const v = metric === 'med' ? s.medRet : s.avgRet; const cls = v > 0 ? 'bt-pos' : v < 0 ? 'bt-neg' : ''; return `<td class="${cls}">${fmtSign(v)}%</td>`; };
 const rowsHtml = hs.map(k => `<tr><td class="bt-l">${k} 天</td>${cell('direct', k)}${cell('wait', k)}</tr>`).join('');
+const paidHist = isPaid(); // 免費版：彙總數字照常，逐期比較表與完整明細為付費版功能
 el.innerHTML =
 `<div class="bt-title">歷史統計總覽</div>`
 + (h.waves < 10 ? `<div class="bt-small-note">樣本不足：訊號波次僅 ${h.waves} 波，少於 10 次——下面的百分比請保守看待。</div>` : '')
@@ -1851,12 +2076,14 @@ el.innerHTML =
 + `<div class="bt-stat"><span class="bt-stat-label">價格位置日<small>條件成立的交易日數</small></span><span class="bt-stat-num">${h.days}</span></div>`
 + `<div class="bt-stat"><span class="bt-stat-label">計入率<small>實際計入統計的比例</small></span><span class="bt-stat-num rate${h.waves < 10 ? ' small-sample' : ''}">${fmt(fillRate, 1)}<span class="bt-unit">%</span></span></div></div>`
 + `<div class="bt-sec"><div class="bt-sec-title">不同價格位置方式比較</div><div class="bt-chips">${chips}</div><div class="${cmpCls}">${cmp}</div></div>`
-+ `<div class="bt-sec"><div class="bt-sec-title">持有期間比較<span class="bt-sec-note bt-toggle" id="btMetricToggle" title="點一下切換平均／中位數">${metric === 'med' ? '中位數' : '平均'}報酬率 ⇄</span></div>`
-+ `<table class="bt-table"><thead><tr><th class="bt-l">持有</th><th>訊號日持有</th><th>價格略高於試算區間</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
++ (paidHist
+  ? `<div class="bt-sec"><div class="bt-sec-title">持有期間比較<span class="bt-sec-note bt-toggle" id="btMetricToggle" title="點一下切換平均／中位數">${metric === 'med' ? '中位數' : '平均'}報酬率 ⇄</span></div>`
+    + `<table class="bt-table"><thead><tr><th class="bt-l">持有</th><th>訊號日持有</th><th>價格略高於試算區間</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`
+  : `<div class="locked-note">🔒 持有期間比較表與完整統計明細為付費版功能；上方為免費版可看的彙總數字。<button type="button" class="btn small primary" data-paywall="歷史統計明細為付費版功能；免費版顯示彙總數字。">登入／升級</button></div>`)
 + `<details class="bt-detail"><summary>統計說明</summary><div class="bt-detail-text bt-explain-text"></div></details>`
-+ `<details class="bt-detail"><summary>完整統計明細</summary><div class="bt-detail-text"></div></details>`;
++ (paidHist ? `<details class="bt-detail"><summary>完整統計明細</summary><div class="bt-detail-text"></div></details>` : '');
 { const hf = historyHeadFoot(a); el.querySelector('.bt-explain-text').textContent = hf.head + '\n' + hf.foot; }
-el.querySelector('.bt-detail-text:not(.bt-explain-text)').textContent = renderHistoryText(a);
+{ const dt = el.querySelector('.bt-detail-text:not(.bt-explain-text)'); if (dt) dt.textContent = renderHistoryText(a); }
 el.querySelectorAll('.bt-chip').forEach(btn => btn.addEventListener('click', () => {
   a._selHorizon = +btn.dataset.h;
   renderHistory(a);
@@ -2053,6 +2280,7 @@ document.querySelectorAll('#klineUnit button').forEach(b => b.classList.toggle('
 
 // ---------- Excel 匯出 (#251-262) ----------
 function exportExcel() {
+if (!isPaid()) { openPaywall('Excel 匯出為付費版功能。'); return; }
 const date = (refreshStatus() || new Date().toISOString().slice(0, 10));
 const fname = `twstock-${String(date).replace(/-/g, '')}.xlsx`; // 固定英文檔名＋日期：手機下載才認得出、開得了（舊版下載成無名檔案）
 const rec = state.results.candidates, watch = state.results.watch;
@@ -2260,7 +2488,7 @@ $('revSortChips').addEventListener('click', e => {
 });
 $('inpFilter').addEventListener('input', renderList);
 $('chkNear').addEventListener('change', renderList);
-ensureRevButton(); syncRevButton();
+ensureRevButton(); syncRevButton(); initLicenseUI();
 // 表頭排序（數值欄位以數值排序 #151-152）
 document.querySelectorAll('#resultTable thead th').forEach((th, ci) => th.addEventListener('click', () => sortByColumn(ci)));
 $('btnQuery').addEventListener('click', queryStock);
@@ -2450,7 +2678,9 @@ document.addEventListener('DOMContentLoaded', () => {
   if (save) save.addEventListener('click', () => {
     const name = ($('inpCondName').value || '').trim();
     if (!name) { setProgress(0, '請先輸入條件組名稱'); return; }
-    const all = myConds(); all[name] = currentCond();
+    const all = myConds();
+    if (!isPaid() && !(name in all) && Object.keys(all).length >= 1) { openPaywall('免費版可儲存 1 組我的條件組；付費版不限組數。'); return; }
+    all[name] = currentCond();
     localStorage.setItem(MYCOND_KEY, JSON.stringify(all));
     refreshMyCondUI(); $('selMyCond').value = name;
     setProgress(0, `已儲存『${name}』`); showToast(`已儲存『${name}』`);
