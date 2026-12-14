@@ -564,3 +564,25 @@ label.cond-row.etf-row{flex-direction:row;justify-content:space-between;align-it
 /* 營收事件參數包裝（未選營收事件時 hidden） */
 #revParams{display:flex;flex-direction:column;gap:8px}
 #revParams.hidden{display:none!important}
+
+/* ===== 付費牆＋帳號（20261214-2） ===== */
+.plan-badge{background:#22344d;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:2px 12px;font-size:12.5px;cursor:pointer;min-height:28px}
+.plan-badge.paid{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:700}
+.locked-banner{scroll-margin-top:130px;border:1px solid var(--primary);background:#12283f;color:var(--text);border-radius:8px;padding:8px 10px;margin-bottom:8px;font-size:13.5px;line-height:1.5;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.locked-note{border:1px solid var(--primary);background:#12283f;border-radius:8px;padding:8px 10px;margin-top:10px;font-size:13.5px;line-height:1.6;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.btn-google{display:inline-flex;align-items:center;justify-content:center;gap:10px;background:#fff;color:#1f1f1f;border:1px solid #dadce0;font-weight:600;min-height:44px}
+.btn-google:hover{background:#f2f6fc}
+.account-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.account-email{font-size:14px;word-break:break-all}
+.plan-chip{display:inline-block;padding:1px 10px;border-radius:999px;font-size:12.5px;border:1px solid var(--line);background:#22344d;color:var(--muted);white-space:nowrap}
+.plan-chip.paid{background:var(--primary);border-color:var(--primary);color:#fff;font-weight:700}
+#paywallDialog{width:min(480px,92vw)}
+#paywallDialog .paywall-msg{border:1px solid var(--warn);color:var(--warn);border-radius:8px;padding:8px 10px;font-size:14px;line-height:1.55}
+#paywallDialog .btn-google{width:100%;margin:8px 0}
+.mock-login{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.mock-login-title{margin:0;font-weight:700;font-size:14.5px}
+#paywallDialog>.btn{margin-top:12px}
+.rank-m{display:none}
+@media (max-width:900px){.rank-m{display:block;color:var(--muted);font-size:12.5px}}
+.login-form{display:flex;flex-direction:column;gap:8px;margin-top:10px}
+#accountBody .login-form,#accountBody label{display:flex;flex-direction:column;gap:8px}
