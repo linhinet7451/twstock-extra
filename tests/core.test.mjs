@@ -413,7 +413,7 @@ function spikeStock() {
   const manifest = fs.readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8');
   const wfPath = ['../.github/workflows/pages.yml','../workflow-deploy.yml.txt'].map(p=>new URL(p, import.meta.url)).find(u=>fs.existsSync(u));
   const wf = wfPath ? fs.readFileSync(wfPath, 'utf8') : '';
-  const V = '?v=20261214-3';
+  const V = '?v=20261214-4';
   ok(['css/style.css', 'js/core.js', 'js/demo.js', 'js/app.js', 'manifest.webmanifest'].every(f => idx.includes(f + V)), 'G1 cache-busting version on all assets');
   ok(manifest.includes('./index.html' + V) && !manifest.includes('icons'), 'G1 manifest start_url versioned, no icons');
   ok(readme.includes('每次部署都必須把版本字串換成新值'), 'G1 README bump rule');
@@ -471,6 +471,20 @@ function spikeStock() {
   ok(app.includes('授權到期：') && app.includes('btnSignOut') && app.includes('寄送登入連結') && app.includes('購買後提供 Gmail 開通'), 'PW account expiry + sign out + magic link');
   ok(css.includes('.locked-banner{') && css.includes('.plan-badge.paid{') && css.includes('.btn-google{'), 'PW styles');
   ok(!app.includes('最佳') && !idx.includes('最佳') && !app.includes('最強') && !idx.includes('最強'), 'PW no superlative wording');
+}
+
+// 資料包快取／下載進度（2026-12-14 載入加速）
+ok(core.scanCacheFresh({updatedAt:'2026-12-12T02:53:26Z',scanBytes:16596153},{updatedAt:'2026-12-12T02:53:26Z',scanBytes:16596153}) === true, 'cache fresh same version');
+ok(core.scanCacheFresh({updatedAt:'a',scanBytes:1},{updatedAt:'b',scanBytes:1}) === false, 'cache stale different updatedAt');
+ok(core.scanCacheFresh({updatedAt:'a',scanBytes:1},{updatedAt:'a',scanBytes:2}) === false, 'cache stale different bytes');
+ok(core.scanCacheFresh(null,{updatedAt:'a'}) === false && core.scanCacheFresh({updatedAt:'a'},null) === false, 'cache fresh null guards');
+ok(core.downloadProgressText(9000000,16596153).includes('54%') && core.downloadProgressText(9000000,16596153).includes('MB'), 'progress text pct+MB');
+ok(core.downloadProgressText(1048576,0).includes('已下載 1.0 MB') && !core.downloadProgressText(1048576,0).includes('%'), 'progress text no total no fake pct');
+{
+  const fs = await import('fs');
+  const app = fs.readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+  ok(app.includes("SCAN_CACHE_KEY = 'scanBundleV1'") && app.includes('readScanCache') && app.includes('scanCacheFresh'), 'app IDB scan cache wired');
+  ok(app.includes('armTimer') && !app.includes("setTimeout(() => ctrl.abort(), 20000); // 單次嘗試逾時（16MB"), 'app inactivity timeout not fixed total');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
