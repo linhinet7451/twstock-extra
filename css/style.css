@@ -230,11 +230,9 @@ dialog td,dialog th{white-space:normal;text-align:left}
   .table-wrap{max-height:none;border:none}
 }
 /* 手機（≤768px）隱藏：AI 解讀入口、Gemini 設定、CSV 匯入（桌面版完整保留） */
-@media (max-width:768px){
+@media (max-width:900px){
   .ai-only{display:none!important}
   #tabAI{display:none!important}
-  .b-gem{display:none!important}
-  .csv-import{display:none!important}
 }
 /* 歷史表現：策略回測總覽（卡片式，數字同 historyStats 文字明細） */
 .bt-title{font-size:19px;font-weight:700;margin:2px 0 10px;line-height:1.4}
@@ -353,32 +351,100 @@ dialog td,dialog th{white-space:normal;text-align:left}
   #resultTable .badge{font-size:11.5px;padding:1px 5px}
   .basis-sub{word-break:break-word}
 }
-/* H4 手機分頁（≤768px）：名單／查詢／明細／試算，取代長捲動；桌面不受影響 */
-@media (max-width:768px){
-  .anchor-bar button.active{background:var(--primary);color:#fff;border-color:var(--primary);font-weight:700}
-  body[data-mtab="list"] .query-bar,body[data-mtab="list"] #queryError,
-  body[data-mtab="list"] #detailTabs,body[data-mtab="list"] #moreTabs,
-  body[data-mtab="list"] .tab-page,body[data-mtab="list"] aside.left{display:none!important}
-  body[data-mtab="query"] .filter-bar,body[data-mtab="query"] #revLine,
-  body[data-mtab="query"] #emptyHint,body[data-mtab="query"] #pendingBanner,
-  body[data-mtab="query"] #listWrap,body[data-mtab="query"] #detailTabs,
-  body[data-mtab="query"] #moreTabs,body[data-mtab="query"] .tab-page{display:none!important}
-  body[data-mtab="detail"] .query-bar,body[data-mtab="detail"] #queryError,
-  body[data-mtab="detail"] .filter-bar,body[data-mtab="detail"] #revLine,
-  body[data-mtab="detail"] #emptyHint,body[data-mtab="detail"] #pendingBanner,
-  body[data-mtab="detail"] #listWrap,body[data-mtab="detail"] aside.left,
-  body[data-mtab="detail"] #riskCalc{display:none!important}
-  body[data-mtab="risk"] .query-bar,body[data-mtab="risk"] #queryError,
-  body[data-mtab="risk"] .filter-bar,body[data-mtab="risk"] #revLine,
-  body[data-mtab="risk"] #emptyHint,body[data-mtab="risk"] #pendingBanner,
-  body[data-mtab="risk"] #listWrap,body[data-mtab="risk"] aside.left,
-  body[data-mtab="risk"] #detailTabs,body[data-mtab="risk"] #moreTabs,
-  body[data-mtab="risk"] .tab-page{display:none!important}
-  body[data-mtab="risk"] #tabStrategy{display:block!important}
-  body[data-mtab="risk"] #strategyCard,body[data-mtab="risk"] #chart,
-  body[data-mtab="risk"] #chartLegend{display:none!important}
-  .search-label{flex:0 0 100%}
-}
-
 @media (min-width:901px){ .rev-sub{white-space:normal;word-break:break-word} }
 @media (max-width:900px){ tbody td.skeleton{grid-column:1/-1} }
+
+/* ===== 版面重構：底部四分頁／條件抽屜／成立項數滑桿（mock IA，合規流程不變） ===== */
+.tabbar{display:none}
+.drawer-btn{flex:0 0 auto;min-height:48px;padding:10px 16px;font-weight:700}
+.scan-row .btn.big{min-height:48px;font-size:16px}
+.cond-row{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px;font-size:14px}
+.cond-row select{width:auto;min-width:150px;min-height:44px}
+#inpMinHits{width:100%;height:44px;accent-color:var(--primary);padding:0}
+.slider-marks{display:flex;justify-content:space-between;gap:4px;font-size:11px;color:var(--muted);margin-top:-4px}
+.slider-marks span{white-space:nowrap}
+.switch{appearance:none;-webkit-appearance:none;width:51px;min-width:51px;max-width:51px;height:31px;min-height:31px;border-radius:16px;background:#334155;position:relative;transition:.2s;flex:none;cursor:pointer;padding:0}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;transition:.2s}
+.switch:checked{background:var(--primary)}
+.switch:checked::after{left:22px}
+.sort-chips{display:flex;gap:6px;overflow-x:auto;padding:2px 0 8px;scrollbar-width:none}
+.sort-chips::-webkit-scrollbar{display:none}
+.sort-chips button{flex:none;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:#0b1626;color:var(--muted);font-size:13.5px;cursor:pointer}
+.sort-chips button[aria-pressed="true"]{border-color:var(--primary);color:#fff;background:var(--primary);font-weight:700}
+.tools-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tools-grid .btn,.tools-grid .file-label{display:flex;align-items:center;justify-content:center;min-height:48px}
+.file-label{cursor:pointer}
+.file-label input[type=file]{display:none}
+#riskView{margin-top:12px}
+#riskCalc h3{margin:0 0 4px;font-size:17px}
+.risk-frame{font-size:15.5px;font-weight:700;margin:0 0 8px}
+.risk-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.risk-chips{margin:8px 0}
+.risk-chips .btn{min-height:44px}
+#btnRiskCalc{width:100%;min-height:48px;font-size:15.5px;margin-top:4px}
+.risk-out{margin-top:12px;line-height:1.7;font-size:14.5px}
+.risk-out .ro-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
+.risk-out .ro{background:#0b1626;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.risk-out .ro small{color:var(--muted);font-size:12px;display:block}
+.risk-out .ro b{font-size:19px;font-variant-numeric:tabular-nums}
+.onb-steps{list-style:none;padding:0;margin:14px 0;display:grid;gap:12px}
+.onb-steps li{display:flex;gap:12px;align-items:flex-start}
+.onb-n{flex:none;width:28px;height:28px;border-radius:50%;background:var(--primary);color:#fff;display:grid;place-items:center;font-weight:700}
+.onb-notice{background:#0b1626;border:1px solid var(--line);border-radius:10px;padding:12px;font-size:13.5px;color:var(--muted);line-height:1.6;margin-bottom:14px}
+#btnOnbOk{width:100%}
+.overlay{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center}
+.overlay.hidden{display:none!important}
+.sheet{width:100%;max-width:620px;max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:20px 20px 0 0;padding:8px 16px calc(16px + env(safe-area-inset-bottom))}
+.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:4px auto 10px}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sheet-head h2{font-size:19px;margin:0}
+.sheet-head .btn{min-height:44px}
+#drawerBody{margin:10px 0}
+#drawerBody .block{margin-bottom:0}
+#btnScanDrawer{width:100%}
+@media (min-width:901px){
+  .overlay{align-items:center}
+  .sheet{border-radius:20px;padding-bottom:20px}
+  .grab{display:none}
+  #riskView .risk-grid{grid-template-columns:1fr 1fr}
+}
+/* 手機／窄屏（≤900px）：底部四分頁 名單／個股／試算／設定，一次一頁；
+   只切 body[data-mtab] 顯示，不重建 DOM，選取股／試算輸入／條件全保留 */
+@media (max-width:900px){
+  body{padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+  .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:50;display:grid;grid-template-columns:repeat(4,1fr);
+    background:rgba(16,31,51,.96);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+    border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+  .tabbar button{min-height:58px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11.5px;color:var(--muted);cursor:pointer}
+  .tabbar button.active{color:#7cc4ff;font-weight:700}
+  .tabbar svg{width:22px;height:22px}
+  .disclaimer{padding-bottom:18px}
+  /* 名單頁：操作列＋查詢＋排序＋名單 */
+  body[data-mtab="list"] aside.left,body[data-mtab="list"] #detailTabs,body[data-mtab="list"] #moreTabs,
+  body[data-mtab="list"] .tab-page,body[data-mtab="list"] #riskView{display:none!important}
+  /* 個股頁：查詢＋明細分頁 */
+  body[data-mtab="detail"] .action-bar,body[data-mtab="detail"] .steps-bar,body[data-mtab="detail"] aside.left,
+  body[data-mtab="detail"] .sort-chips,body[data-mtab="detail"] .filter-bar,body[data-mtab="detail"] #revLine,
+  body[data-mtab="detail"] #emptyHint,body[data-mtab="detail"] #pendingBanner,body[data-mtab="detail"] #listWrap,
+  body[data-mtab="detail"] #riskView{display:none!important}
+  /* 試算頁：只顯示試算卡 */
+  body[data-mtab="risk"] .action-bar,body[data-mtab="risk"] .steps-bar,body[data-mtab="risk"] aside.left,
+  body[data-mtab="risk"] .query-bar,body[data-mtab="risk"] #queryError,body[data-mtab="risk"] .sort-chips,
+  body[data-mtab="risk"] .filter-bar,body[data-mtab="risk"] #revLine,body[data-mtab="risk"] #emptyHint,
+  body[data-mtab="risk"] #pendingBanner,body[data-mtab="risk"] #listWrap,body[data-mtab="risk"] #detailTabs,
+  body[data-mtab="risk"] #moreTabs,body[data-mtab="risk"] .tab-page{display:none!important}
+  /* 設定頁：條件／我的條件組／進階工具／Gemini／導覽 */
+  body[data-mtab="settings"] .action-bar,body[data-mtab="settings"] .steps-bar,
+  body[data-mtab="settings"] section.right{display:none!important}
+  body[data-mtab="settings"] aside.left{display:flex!important}
+  .search-label{flex:0 0 100%}
+  .risk-grid{grid-template-columns:1fr 1fr}
+  .slider-marks span:nth-child(1),.slider-marks span:nth-child(5){display:none}
+}
+
+#btnScanDrawer{position:sticky;bottom:0;z-index:2;box-shadow:0 -6px 16px rgba(0,0,0,.35)}
+@media (max-width:900px){ .steps-bar{display:none} }
+input.switch{width:51px;min-width:51px;max-width:51px}
+@media (max-width:900px){
+  .b-set{order:1}.b-mycond{order:2}.b-data{order:3}.b-gem{order:4}.b-guide{order:5}
+}
