@@ -53,7 +53,7 @@ ok(mixedRes.stats.scanned === 3, 'mode date scans majority stocks');
 ok(mixedRes.stats.qualityBad === 1, 'mode date excludes minority ahead stock');
 
 // 歷史訊號（訊號＝目前所選風格的完整符合條件條件，逐日計次＋波數；執行依訊號日狀態分組：
-// 與條件差距小/突破試算上緣→訊號日訊號日持有；價格略高於試算區間→5 日內回到價格位置區上緣才買，沒等到不算績效）
+// 價格接近試算區間/突破試算上緣→訊號日訊號日持有；價格略高於試算區間→5 日內回到價格位置區上緣才買，沒等到不算績效）
 // 獨立重算（b29 式逐日 slice+trim+analyze，與 production 的 analyzeWindow 不同實作，互為對照）
 function historyRef(stock, opts = {}) {
   const o = Object.assign({ minTech: 65, minEntry: 45, minAvgAmountM: 10, horizons: [5, 10, 20], periodMode: '自動判斷', costRate: 0.004, slippage: 0.001, waitDays: 5 }, opts);
