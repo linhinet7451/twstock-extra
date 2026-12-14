@@ -311,7 +311,7 @@ function spikeStock() {
   ok(idx.includes('查全市場個股') && idx.includes('在名單內篩選'), 'two search boxes labeled distinctly');
   ok(css.includes('width:44px;height:44px;min-width:44px;min-height:44px'), 'info button 44x44');
   ok(!idx.includes('資料載入中，尚未篩選') && !idx.includes('>資料下載中…</div>'), 'single loading line');
-  ok(!idx.includes('<details open class="block b-data">') && idx.includes('進階設定（選用）：Gemini'), 'advanced sections collapsed, Gemini optional');
+  ok(!idx.includes('<details open class="block b-data">') && idx.includes('Gemini AI 新聞摘要（選用，自備 Key）'), 'advanced sections collapsed, Gemini optional');
   ok(css.includes('.badge.b-ok{background:#22344d'), 'status badge neutral');
   ok(app.includes('detailSummaryText') && app.includes('價格位於試算區間內'), 'detail two-dimension summary');
   ok(app.includes('ATR（波動大小）') && app.includes('計入率（實際計入統計的比例）') && app.includes('訊號波次<small>'), 'plain subtitles for jargon');
@@ -319,8 +319,53 @@ function spikeStock() {
   ok(!app.includes('news.google.com/rss') && app.includes('本站不直接載入新聞內容'), 'news external links only, no RSS fetch');
   ok(idx.includes('目前免費，收費方案公布時更新'), 'refund annotation');
   ok(app.includes('尚未執行：條件已填入，下方是舊名單'), 'single pending banner');
-  ok(idx.includes('data-mtab="list"') && css.includes('body[data-mtab="detail"]') && app.includes('function setMobileTab'), 'mobile tab layout H4');
-  ok(app.includes("setMobileTab('detail')") && app.includes("setMobileTab('query')"), 'card click to detail, query error stays in query tab');
+  ok(idx.includes('data-mtab="list"') && css.includes('body[data-mtab="detail"]') && app.includes('function setMobileTab'), 'mobile four-tab layout');
+  ok(app.includes("setMobileTab('detail')"), 'card click to detail tab');
+  // 版面重構（mock IA）：底部四分頁／條件抽屜／成立項數滑桿／白話排序／試算／新手導覽
+  ok(idx.includes('id="tabBar"') && idx.includes('data-anchor="settings"') && idx.includes('>名單</button>') || idx.includes('名單</button>'), 'bottom tab bar present');
+  ok(['名單', '個股', '試算', '設定'].every(t => idx.includes(t)), 'four tabs labeled');
+  ok(idx.includes('id="btnOpenDrawer"') && idx.includes('調整條件') && idx.includes('id="condDrawer"'), 'condition drawer');
+  ok(idx.includes('id="inpMinHits" min="0" max="13" step="1" value="7"') && idx.includes('至少成立幾項條件'), 'hits slider default 7/13');
+  ok(idx.includes('7 項・C 門檻低') && idx.includes('9 項・B 門檻中') && idx.includes('11 項・A 門檻高'), 'slider marks factual preset labels');
+  ok(!idx.includes('嚴格') && !idx.includes('寬鬆'), 'no quality-implying slider labels');
+  ok(app.includes('HITS_MAP') && app.includes('7: [50, 30]') && app.includes('9: [65, 45]') && app.includes('11: [75, 60]'), 'hits map anchors match presets');
+  ok(idx.includes('id="selAmountTier"') && idx.includes('value="100">1 億元') && idx.includes('value="500">5 億元') && idx.includes('value="2000">20 億元'), 'amount tiers');
+  ok(idx.includes('包含 ETF') && idx.includes('id="chkEtf" class="switch"'), 'ETF toggle');
+  ok(idx.includes('條件最多') && idx.includes('最接近參考價') && idx.includes('營收成長最多'), 'plain sort options');
+  ok(idx.includes('id="onbDialog"') && idx.includes('選一組條件') && idx.includes('看哪些股票符合你的條件、為什麼') && idx.includes('用風險試算估區間'), 'onboarding three steps compliance wording');
+  ok(idx.includes('id="btnReplayOnb"') && idx.includes('重看新手導覽'), 'onboarding replay in settings');
+  ok(idx.includes('試算前先想好：最多能接受多少跌幅？') && idx.includes('假設持有起點價') && idx.includes('下限幅度') && idx.includes('上緣幅度'), 'risk trial compliance copy');
+  ok(idx.includes('data-qty="1000"') && idx.includes('零股 100 股') && idx.includes('data-riskpreset="5,10"') && idx.includes('data-riskpreset="8,16"') && idx.includes('用個股參考價'), 'risk qty and example presets');
+  ok(idx.includes('匯出 Excel') && idx.includes('匯入 CSV') && idx.includes('檢查資料完整性') && idx.includes('補抓個股歷史') && idx.includes('Gemini AI 新聞摘要（選用，自備 Key）') && idx.includes('我的條件組'), 'settings page tools');
+  ok(app.includes("setPendingExec(true)") && app.includes('絕不自動掃描'), 'slider fill-then-execute, no auto scan');
+  ok(css.includes('.tabbar{position:fixed') && css.includes('body[data-mtab="settings"]'), 'tabbar and settings view CSS');
+}
+
+// 成立項數門檻（minHits）與白話排序
+{
+  const all = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 0, minEntry: 0, minHits: 0, includeETF: true });
+  const pool = [...all.allCandidates, ...all.watch];
+  ok(pool.every(a => a.hitCount === a.hit.length), 'hitCount matches hit array');
+  const h7 = core.scan(stocks, { topN: 9999, minTech: 50, minAvgAmountM: 10, minEntry: 30, minHits: 7, includeETF: false });
+  ok(h7.allCandidates.every(a => a.hit.length >= 7 && a.techScore >= 50 && a.entryScore >= 30), 'minHits 7 gate on candidates');
+  const h13 = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 0, minEntry: 0, minHits: 13, includeETF: true });
+  ok(h13.allCandidates.every(a => a.hit.length >= 13), 'minHits 13 gate');
+  ok(h13.stats.hitLow >= 0 && typeof h13.stats.hitLow === 'number', 'hitLow stat present');
+  const watchHit = h13.watch.filter(a => a.hit.length < 13);
+  ok(watchHit.every(a => a.reason.includes('成立條件') && a.reason.includes('未達 13 項')), 'watch reason names hits shortfall');
+  const byHits = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 0, minEntry: 0, includeETF: true, sortMode: '條件最多' });
+  const hc = byHits.allCandidates.map(a => a.hit.length);
+  ok(hc.every((v, i) => i === 0 || hc[i - 1] >= v), 'sort 條件最多 descending hit count');
+  const byNear = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 0, minEntry: 0, includeETF: true, sortMode: '最接近參考價' });
+  const dp = byNear.allCandidates.map(a => a.strat.distPct);
+  ok(dp.every((v, i) => i === 0 || dp[i - 1] <= v), 'sort 最接近參考價 ascending distance');
+  const legacy = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 0, minEntry: 0, includeETF: true, sortMode: '技術條件優先' });
+  ok(JSON.stringify(legacy.allCandidates.map(a => a.code)) === JSON.stringify(byHits.allCandidates.map(a => a.code)), 'legacy sort name maps to 條件最多');
+  // 成交額級距單位：avgAmount20M 為百萬元，1 億 = 100
+  const amt = core.scan(stocks, { topN: 9999, minTech: 0, minAvgAmountM: 100, minEntry: 0, includeETF: true });
+  ok([...amt.allCandidates, ...amt.watch].every(a => a.avgAmount20M >= 100), 'amount tier 1億 = 100M gate');
+  // ETF 判定
+  ok(core.isETF('0050') === true && core.isETF('2330') === false, 'isETF code prefix');
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
